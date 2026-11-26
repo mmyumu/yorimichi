@@ -32,7 +32,7 @@ import { showTitle } from './title';
 import { openPauseMenu } from './pause-menu';
 import { openClockPicker } from './clock-picker';
 import { debugAllowed, openTeleport, type Destination } from './teleport';
-import { rain } from './weather';
+import { rain, snowForced } from './weather';
 import { TicketMachine, fareDue, trayKey, type TravelTicket } from './ticket-machine';
 import { areaAround, kmApart, onMap, spotOf } from './city-maps';
 import { fareBetween, kmBetween, localMinutes, shinkansenMinutes } from './fares';
@@ -172,6 +172,8 @@ class Journey extends Phaser.Scene {
   private glow!:Phaser.GameObjects.Graphics;
   // The people's shadows on the ground, just above the map, redrawn each frame under whoever is standing there (`footing`).
   private feet!:Phaser.GameObjects.Graphics;
+  // In the rain, the umbrella over each passer-by who carries one (`footing`), sorted just in front of them.
+  private umbrellas=new Map<Phaser.GameObjects.Image,Phaser.GameObjects.Image>();private brolly?:Phaser.GameObjects.Image;
   // What the season blows across the screen out of doors (`seasonal`): maple leaves in Kyoto's autumn, ginkgo leaves in Tokyo's, cherry petals in spring.
   // The sun's glints on a sight's water (`shimmer`): spots found once per map where its picture is open water, each twinkling in turn.
   // The rows of a reflection in still water (sight-scenes.ts `wavesOf`), each a strip of the map slid a pixel to and fro (`shimmer`).
@@ -326,7 +328,7 @@ class Journey extends Phaser.Scene {
   private rect(x:number,y:number,w:number,h:number,color:number,container=this.world){const r=this.add.rectangle(x,y,w,h,color).setOrigin(0);container.add(r);return r}
   private label(x:number,y:number,text:string,size=16,color='#283d3c',container=this.world){const t=this.add.text(x,y,text,{fontFamily:'monospace',fontSize:size,color,lineSpacing:5});container.add(t);return t}
   /** Builds `place`, the player at `at` if given and walkable (a reload), else at the way in. */
-  private loadPlace(place:Place,at?:{x:number;y:number}){this.flakes=[];this.drops=[];this.flyers=[];
+  private loadPlace(place:Place,at?:{x:number;y:number}){this.flakes=[];this.drops=[];this.flyers=[];this.umbrellas.clear();
     this.machine?.destroy();this.machine=null;this.hall?.destroy();this.hall=null;this.gate?.destroy();this.gate=null;this.atm?.destroy();this.atm=null;this.shopView?.destroy();this.shopView=null;this.vendingView?.destroy();this.vendingView=null;this.fareBox?.destroy();this.fareBox=null;this.bag?.destroy();this.bag=null;this.phoneUi?.destroy();this.phoneUi=null;this.machineId=null;this.departures?.destroy();this.departures=null;
     if(place!=='corridor'&&place!=='platform')this.gateway=null;
     // Back inside from the street or an exit's map: at that exit.
@@ -2360,10 +2362,24 @@ class Journey extends Phaser.Scene {
   }
   /** The rain out of doors, as hard as `rain` says: streaks slanting a little with the wind, each falling to a spot of its own on the ground (the view seen from above at a slant, so anywhere down
    * the screen), where it splashes for a moment; none while paused. */
+  /** Whether the day's shower comes down as snow: in January and February anywhere, and from December to March up at Nikko. */
+  private snowing(){const month=new Date(clockMs()).getUTCMonth(),hub=this.nearestStation(),hills=linesAt(stations[hub].ja).some(line=>line.id==='nikko')&&!['小山','宇都宮'].includes(stations[hub].ja);return snowForced||month<2||hills&&(month===11||month===2)}
   private rainfall(delta:number){
     const g=this.rainG;g.clear();if(this.pausedAt)return;
     const wet=this.outdoors()?rain():0;if(!wet||this.modal?.getData('pause')){this.drops=[];return}
     const dt=Math.min(delta,50),count=Math.round(190*wet),glint=.5-this.dusk()*.22;
+    // Snow: flakes drifting down slowly, swaying, settling where they land and fading there.
+    if(this.snowing()){
+      while(this.drops.length<count*.7)this.drops.push({x:Math.random()*1040,y:40+Math.random()*600,to:110+Math.random()*540,v:.04+Math.random()*.05,splash:0});
+      if(this.drops.length>count*.7)this.drops.length=Math.round(count*.7);
+      const t=this.time.now;
+      for(const d of this.drops){
+        if(d.splash>0){d.splash-=dt;g.fillStyle(0xffffff,.8*d.splash/900).fillRect(Math.round(d.x/2)*2,Math.round(d.to/2)*2,2,2);if(d.splash<=0){d.y=40;d.x=Math.random()*1040;d.to=110+Math.random()*540}continue}
+        d.y+=d.v*dt;d.x+=Math.sin(t*.0015+d.to)*.03*dt;if(d.y>=d.to){d.splash=900;continue}
+        const big=d.v>.08;g.fillStyle(0xffffff,.9).fillRect(Math.round(d.x/2)*2,Math.round(d.y/2)*2,big?4:2,big?4:2);
+      }
+      return;
+    }
     while(this.drops.length<count)this.drops.push({x:Math.random()*1040,y:40+Math.random()*600,to:110+Math.random()*540,v:.7+Math.random()*.35,splash:0});
     if(this.drops.length>count)this.drops.length=count;
     for(const d of this.drops){
@@ -2394,10 +2410,20 @@ class Journey extends Phaser.Scene {
   private footing(){
     const g=this.feet;if(!g?.active)return;g.clear();
     const under=(x:number,y:number,scale:number,alpha:number)=>{const w=Math.round(7*scale)*2,cx=Math.round(x/2)*2-w/2,cy=Math.round(y/2)*2+2;g.fillStyle(0x1c2418,.24*alpha).fillRect(cx+4,cy-2,w-8,2).fillRect(cx,cy,w,2).fillRect(cx+4,cy+2,w-8,2)};
+    const wet=this.outdoors()&&rain()>.3;
+    if(!this.textures.exists('umbrella-0'))[['#e8eef0b0','#ffffffd0','#b8c4c8'],['#25304a','#3a4868','#141a28'],['#1c1c20','#34343a','#0c0c0e'],['#b8343a','#d8545a','#7a1e22'],['#c8b48a','#e0d0a8','#8a7a5a']].forEach(([body,lit,edge],i)=>{const t=this.textures.createCanvas(`umbrella-${i}`,18,32)!,c=t.context,r=(x:number,y:number,w:number,h:number,col:string)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
+      r(8,0,2,1,'#3a3a3a');[[6,1,6],[4,2,10],[2,3,14],[1,4,16],[1,5,16],[0,6,18]].forEach(([x,y,w])=>r(x,y,w,1,body));r(5,2,3,1,lit);r(3,3,4,1,lit);r(2,4,3,1,lit);for(let x=0;x<18;x+=4)r(x,7,3,1,edge);r(8,1,1,6,edge);for(let y=7;y<26;y++)r(8+Math.round((y-7)*5/18),y,1,1,'#4a4440');r(12,25,2,1,'#4a4440');t.refresh()});
+    for(const [who,brolly] of this.umbrellas)if(!wet||!who.active||!this.world.exists(who)){brolly.destroy();this.umbrellas.delete(who)}
     for(const o of this.world.list){
-      if(o===this.player){if(this.player.visible&&this.sprite?.visible)under(this.player.x,this.player.y+6,2,this.sprite.alpha);continue}
+      if(o===this.player){if(this.player.visible&&this.sprite?.visible)under(this.player.x,this.player.y+6,2,this.sprite.alpha);
+        // The traveller's own: a clear konbini umbrella, held up in the hand on the side they face.
+        if(wet&&!this.brolly?.active){this.brolly=this.add.image(4,8.9,'umbrella-0').setOrigin(.5,1).setScale(2);this.player.add(this.brolly)}
+        this.brolly?.setVisible(wet&&this.sprite.visible).setX(this.facing==='left'?-4:4);continue}
       if(!(o instanceof Phaser.GameObjects.Image)||!o.visible||o.alpha<.05||o.isCropped||!/-(up|down|left|right)-\d+$/.test(o.texture.key))continue;
       under(o.x,o.y+o.displayHeight*(1-o.originY)-o.scaleY*2,o.scaleX,o.alpha);
+      if(wet&&o.texture.key.startsWith('commuter-')){let brolly=this.umbrellas.get(o);const look=+o.texture.key.split('-')[1];
+        if(!brolly&&look%5!==4){brolly=this.add.image(0,0,`umbrella-${look%5}`).setOrigin(.5,1);this.world.add(brolly);this.umbrellas.set(o,brolly)}
+        brolly?.setScale(o.scaleX).setPosition(o.x+o.scaleX*2,o.y+.5).setAlpha(o.alpha).setVisible(o.visible)}
     }
   }
   /** Nightfall (darkness on the clock): out of doors the scene turns a deep blue but where the lamps shine, the lit platforms dim evenly, a little; indoors the lights are always on. */
@@ -2406,7 +2432,7 @@ class Journey extends Phaser.Scene {
     const k=this.dusk()*(this.outdoors()?1:this.place==='platform'?.4:0),warm=this.lowSun()*(this.outdoors()?1:this.place==='platform'?.5:0),wet=this.outdoors()?rain():0,clouds=this.outdoors()&&this.place!=='vineyard'?(1-this.dusk())*(1-wet):0;this.shade.setVisible(k>0||warm>0||clouds>0||wet>0);this.neon?.setAlpha(k);if(this.twinkle){const {g,lights}=this.twinkle,t=performance.now();g.clear().setAlpha(k);if(k)for(const l of lights){const a=Phaser.Math.Clamp(Math.sin(t/l.pace+l.phase)*1.5+.5,0,1);if(a){g.fillStyle(l.c,a);g.fillRect(l.x,l.y,2,2)}}}if(!k&&!warm&&!clouds&&!wet)return;
     // The low sun warms the light first (an amber at dusk, a rosier one at dawn); out of doors a violet twilight then, before the night's blue.
     const mix=(a:number,b:number,t:number)=>{const c=Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(a),Phaser.Display.Color.ValueToColor(b),1,t);return Phaser.Display.Color.GetColor(c.r,c.g,c.b)};
-    const sun=mix(mix(0xffffff,minuteOfDay(minutes())<720?0xffc6b8:0xffb070,warm*.75*(1-wet)),0xb2bac8,wet*.8),dim=this.outdoors()?(k<.5?mix(sun,0xb08cb8,k*2):mix(0xb08cb8,0x303c68,k*2-1)):mix(sun,0x303c68,k);
+    const sun=mix(mix(0xffffff,minuteOfDay(minutes())<720?0xffc6b8:0xffb070,warm*.75*(1-wet)),this.snowing()?0xd2d8e2:0xb2bac8,wet*.8),dim=this.outdoors()?(k<.5?mix(sun,0xb08cb8,k*2):mix(0xb08cb8,0x303c68,k*2-1)):mix(sun,0x303c68,k);
     this.shade.clear().fill(dim);
     // By day, the shadows of a few high clouds drift slowly over the ground, out of doors, from the west; gone by nightfall.
     if(clouds){const t=this.time.now/1000,span=this.mapWidth+900;for(const [seed,speed,r,y] of [[0,9,260,.3],[.45,7,200,.75],[.7,11,230,.5]] as const){const x=((seed*span+t*speed)%span)-450;this.shade.stamp('light',undefined,x+this.world.x,y*this.mapHeight+this.world.y,{scaleX:r/64,scaleY:r/64*.55,tint:0xb0bccc,alpha:.42*clouds,originX:.5,originY:.5})}}

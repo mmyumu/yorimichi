@@ -1,5 +1,5 @@
 /** The weather, decorative: on about one day in four a shower comes over, the same for every journey on that day (seeded by the day), from two to five hours long sometime between 6:00 and 21:00,
- * coming and going over twenty minutes. `?weather=rain` keeps it raining, `?weather=clear` keeps it dry (to try either). Nothing but the picture depends on it. */
+ * coming and going over twenty minutes. `?weather=rain` keeps it raining, `?weather=snow` snowing, `?weather=clear` dry (to try them). Nothing but the picture depends on it. */
 import { dayOf, minuteOfDay, minutes } from './clock';
 
 const forced=new URLSearchParams(location.search).get('weather');
@@ -12,7 +12,9 @@ export function showerOf(day:number):[number,number]|null{
 }
 /** How hard it is raining, from 0 (dry) to 1 (a steady rain), at `m`. */
 export function rain(m=minutes()){
-  if(forced==='rain')return 1;if(forced==='clear')return 0;
+  if(forced==='rain'||forced==='snow')return 1;if(forced==='clear')return 0;
   const shower=showerOf(dayOf(m)),at=minuteOfDay(m);if(!shower)return 0;
   const [start,end]=shower;return Math.max(0,Math.min(1,(at-start)/20,(end-at)/20));
 }
+/** `?weather=snow`: the shower is snow whatever the month. */
+export const snowForced=forced==='snow';
