@@ -49,6 +49,8 @@ export const trainsRun=(m=minutes())=>{const d=minuteOfDay(m);return d>=firstTra
 export const inService=(m:number)=>trainsRun(m)?m:m-minuteOfDay(m)+firstTrain;
 /** How dark it is out of doors, from 0 by day to 1 at night: dusk from 18:00 to 19:00, dawn from 5:00 to 6:00. */
 export function darkness(m=minutes()){const h=minuteOfDay(m)/60;return h<5?1:h<6?6-h:h<18?0:h<19?h-18:1}
+/** How golden the low sun makes the light out of doors, from 0 to 1: rising from 16:00 to its full at dusk (18:00), held while it darkens; at dawn, full from 5:00 and gone by 7:00. */
+export function golden(m=minutes()){const h=minuteOfDay(m)/60;return h<5?0:h<6?1:h<7?7-h:h<16?0:h<18?(h-16)/2:h<19?1:0}
 const weekdays=['日 Sun','月 Mon','火 Tue','水 Wed','木 Thu','金 Fri','土 Sat'],months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 /** The weekday and date, as the scene's top band shows them over the time. */
 export const dayLabel=()=>{const date=new Date(now);return `${weekdays[date.getUTCDay()]} ${date.getUTCDate()} ${months[date.getUTCMonth()]}`};

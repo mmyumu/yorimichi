@@ -35,7 +35,7 @@ import { debugAllowed, openTeleport, type Destination } from './teleport';
 import { TicketMachine, fareDue, trayKey, type TravelTicket } from './ticket-machine';
 import { areaAround, kmApart, onMap, spotOf } from './city-maps';
 import { fareBetween, kmBetween, localMinutes, shinkansenMinutes } from './fares';
-import { addMinutes, clockMs, darkness, dayLabel, dayOf, hhmm, inService, minuteMs, minuteOfDay, minutes, opens, hold, setClock, skipTo, startClock, stationOpen, tick, trainsRun, wake } from './clock';
+import { addMinutes, clockMs, darkness, dayLabel, golden, dayOf, hhmm, inService, minuteMs, minuteOfDay, minutes, opens, hold, setClock, skipTo, startClock, stationOpen, tick, trainsRun, wake } from './clock';
 import { openDepartures, onTokyoBoard, tokyoStations } from './tokyo-fares';
 import { bless, blessedFor, blessing, carried, feed, filling, freshNeeds, needFactor, spend } from './needs';
 import { goodNamed } from './goods';
@@ -169,6 +169,12 @@ class Journey extends Phaser.Scene {
   private solids:Phaser.Geom.Rectangle[]=[];
   private prompt!:Phaser.GameObjects.Text;
   private glow!:Phaser.GameObjects.Graphics;
+  // The people's shadows on the ground, just above the map, redrawn each frame under whoever is standing there (`footing`).
+  private feet!:Phaser.GameObjects.Graphics;
+  // What the season blows across the screen out of doors (`seasonal`): maple leaves in Kyoto's autumn, ginkgo leaves in Tokyo's, cherry petals in spring.
+  // The sun's glints on a sight's water (`shimmer`): spots found once per map where its picture is open water, each twinkling in turn.
+  private sparkle?:Phaser.GameObjects.Graphics;private glints:[number,number,number][]=[];private static waters=new Map<string,[number,number,number][]>();
+  private drift!:Phaser.GameObjects.Graphics;private flakes:{x:number;y:number;vx:number;vy:number;phase:number;spin:number;c:number}[]=[];
   // Gamepad buttons last frame (20/21: stick or d-pad up/down, for menu steps), so presses act once.
   private padPrev:boolean[]=[];
   private walk=0;
@@ -276,10 +282,13 @@ class Journey extends Phaser.Scene {
   create(){
     makeArt(this);vivid(this);startClock(loadSave().clock);this.fedAt=minutes();
     // A lamp's light: a disc fading out in steps, pixel-hard.
-    {const t=this.textures.createCanvas('light',32,32)!,g=t.context;for(let y=0;y<32;y++)for(let x=0;x<32;x++){const d=Math.hypot(x-15.5,y-15.5)/16;if(d<1){g.fillStyle=`rgba(255,255,255,${Math.ceil((1-d)**2*8)/8})`;g.fillRect(x,y,1,1)}}t.refresh()}
-    this.shade=this.add.renderTexture(0,0,960,640).setOrigin(0).setDepth(5).setBlendMode(Phaser.BlendModes.MULTIPLY).setVisible(false);this.over=this.add.container(0,0).setDepth(6);
+    {const t=this.textures.createCanvas('light',128,128)!,g=t.context,img=g.createImageData(128,128);for(let y=0;y<128;y++)for(let x=0;x<128;x++){const d=Math.hypot(x-63.5,y-63.5)/64;img.data.set([255,255,255,d<1?Math.round(255*(1-d*d)**2.2):0],(y*128+x)*4)}g.putImageData(img,0,0);t.refresh();t.setFilter(Phaser.Textures.FilterMode.LINEAR)}
+    this.shade=this.add.renderTexture(0,0,960,640).setOrigin(0).setDepth(5).setBlendMode(Phaser.BlendModes.MULTIPLY).setVisible(false);this.over=this.add.container(0,0).setDepth(6);this.drift=this.add.graphics().setDepth(4.9);
+    // A faint vignette, the screen's corners a little dimmer than its middle, multiplied over every place (under the night's shade and the HUD).
+    if(!this.textures.exists('vignette')){const t=this.textures.createCanvas('vignette',240,160)!,g=t.context;g.setTransform(1,0,0,160/240,0,0);const grad=g.createRadialGradient(120,120,60,120,120,150);grad.addColorStop(0,'#ffffff');grad.addColorStop(.55,'#f6f4f2');grad.addColorStop(1,'#c9c8d2');g.fillStyle=grad;g.fillRect(0,0,240,240);t.refresh();t.setFilter(Phaser.Textures.FilterMode.LINEAR)}
+    this.add.image(0,0,'vignette').setOrigin(0).setDisplaySize(960,640).setDepth(4.95).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // Nightfall once the frame has moved everything, the scroll included: earlier, the lights over the world would trail it by a frame.
-    this.events.on(Phaser.Scenes.Events.POST_UPDATE,()=>{if(this.player)this.nightfall()});
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE,()=>{if(this.player){this.footing();this.seasonal(this.game.loop.delta);this.shimmer();this.nightfall()}});
     this.input.addPointer(3);
     this.keys=this.input.keyboard!.createCursorKeys();
     this.input.keyboard!.on('keydown',(event:KeyboardEvent)=>{if(['KeyW','KeyA','KeyS','KeyD'].includes(event.code))this.held.add(event.code);else if(['KeyE','Space','Enter'].includes(event.code)&&!event.repeat){if(this.story&&!this.modal)this.storyToggle();else this.interact()}else if(this.modal?.getData('talk')&&event.code.startsWith('Arrow')&&!event.repeat){const c=this.modal;(c.getData('ring') as Phaser.GameObjects.Rectangle).setVisible(true);this.focusChoice(c,c.getData('focus')+(event.code==='ArrowLeft'||event.code==='ArrowUp'?-1:1))}else if(event.code==='KeyT'&&!event.repeat)this.debugTime();else if(event.code==='KeyG'&&!event.repeat&&debugAllowed){event.preventDefault();this.debugGo()}else if(event.code==='KeyF'&&!event.repeat&&debugAllowed&&!this.modal){this.needs=freshNeeds();this.fedAt=minutes();this.keep()}else if(event.code==='KeyM'&&!event.repeat&&debugAllowed&&!this.modal){debugMoney(this.wallet);machineSound('coin');this.refreshPurse()}else if(event.code==='KeyP'&&!event.repeat)this.openPhone();else if(event.code==='Escape'&&!event.repeat){if(!this.modal)this.menu();else (this.modal.getData('choices') as PadChoice[]|undefined)?.at(-1)?.[1]()}});
@@ -310,7 +319,7 @@ class Journey extends Phaser.Scene {
   private rect(x:number,y:number,w:number,h:number,color:number,container=this.world){const r=this.add.rectangle(x,y,w,h,color).setOrigin(0);container.add(r);return r}
   private label(x:number,y:number,text:string,size=16,color='#283d3c',container=this.world){const t=this.add.text(x,y,text,{fontFamily:'monospace',fontSize:size,color,lineSpacing:5});container.add(t);return t}
   /** Builds `place`, the player at `at` if given and walkable (a reload), else at the way in. */
-  private loadPlace(place:Place,at?:{x:number;y:number}){
+  private loadPlace(place:Place,at?:{x:number;y:number}){this.flakes=[];
     this.machine?.destroy();this.machine=null;this.hall?.destroy();this.hall=null;this.gate?.destroy();this.gate=null;this.atm?.destroy();this.atm=null;this.shopView?.destroy();this.shopView=null;this.vendingView?.destroy();this.vendingView=null;this.fareBox?.destroy();this.fareBox=null;this.bag?.destroy();this.bag=null;this.phoneUi?.destroy();this.phoneUi=null;this.machineId=null;this.departures?.destroy();this.departures=null;
     if(place!=='corridor'&&place!=='platform')this.gateway=null;
     // Back inside from the street or an exit's map: at that exit.
@@ -401,7 +410,7 @@ class Journey extends Phaser.Scene {
       // The departure gantries, sorted with the people at their post's foot: a container, to carry each board's text with them.
       const tracks=this.deck!.platform.tracks,key=`platform-board-${tracks.join('-')}`;if(!this.textures.exists(key))makeBoard(this,key,tracks);
       for(const {x,foot} of platformBoards){
-        const texts=[0,1].map(track=>this.label(36,(track?boardHeight:7)*2+5-gantryHeight*2,'',10,'#ffb347').setLineSpacing(1).setData('track',track)),gantry=this.add.container(x*2,foot*2,[this.add.image(0,0,key).setOrigin(0,1),...texts]);
+        const texts=[0,1].map(track=>this.label(36,(track?boardHeight:7)*2+5-gantryHeight*2,'',10,'#ffb347').setFontFamily('"Yorimichi Bitmap", "Yorimichi JP", monospace').setLineSpacing(3).setData('track',track)),gantry=this.add.container(x*2,foot*2,[this.add.image(0,0,key).setOrigin(0,1),...texts]);
         this.world.add(gantry);this.overhead.push(...texts);
       }
       const crowd=this.crowd();this.gather().forEach((commuter,k)=>{
@@ -438,7 +447,7 @@ class Journey extends Phaser.Scene {
     // Lorenzo's Uber, waiting in the street of the station he is at.
     if((place==='town'&&this.phone.lorenzo.at===this.townId()||road&&this.phone.lorenzo.at===place)&&this.phone.lorenzo.state==='here')this.parkCar();
     // Out of doors, the outlines stay lit over the night.
-    this.glow=this.add.graphics();(this.outdoors()?this.over:this.world).add(this.glow);
+    this.feet=this.add.graphics();this.world.addAt(this.feet,1);this.waterOf(place);this.glow=this.add.graphics();(this.outdoors()?this.over:this.world).add(this.glow);
     this.marker=this.add.circle(0,0,9,0xf3d28e,.35).setStrokeStyle(2,0xffedb9).setVisible(false);this.world.add(this.marker);
     this.player=this.add.container(...(back?[back.side==='west'?150:810,520]:[480,isHub(place)?490:place==='town'?328:place==='corridor'?this.corridor().gates*2-56:place==='platform'?320:410]) as [number,number]);if(at&&this.canWalk(at.x,at.y))this.player.setPosition(at.x,at.y);this.world.add(this.player);
     if(scenic(place)&&!(at&&this.canWalk(at.x,at.y))){const [x,y]=layoutOf(place)!.start;this.player.setPosition(x*2,y*2)}
@@ -2105,6 +2114,8 @@ class Journey extends Phaser.Scene {
   private uphill(){return this.place==='daimonji-trail'||this.place==='nakao'?this.hike?.step==='up'?80:6:this.place==='daimonji-ridge'?this.hike?.step==='ridge'?40:4:1}
   /** Dusk comes early under the trees and up the mountain. */
   private dusk(){return this.hikePlace()?darkness(minutes()+40):darkness()}
+  /** The low sun's warmth (clock.ts `golden`), 40 minutes early on the mountain as its dusk is. */
+  private lowSun(){return this.hikePlace()?golden(minutes()+40):golden()}
   /** The phone's light, on by itself once it is dark on the mountain; ahead of the traveller, as they face. Hikers coming down carry theirs. */
   private phoneLit(){return this.hikePlace()&&this.dusk()>.2}
   private hikeLamps():Lamp[]{
@@ -2302,13 +2313,64 @@ class Journey extends Phaser.Scene {
       g.fillStyle(0x4c5550).fillRect(x*2,y*2,w*2,8).fillRect(x*2,foot-4,w*2,4);
     });
   }
+  /** A sight's open water, read once from its map's picture: spots whose neighbours either side are water too (a pond, a river, the sea; not a blue sign or window), with a phase each. */
+  private waterOf(place:Place){
+    this.sparkle=undefined;this.glints=[];if(!scenic(place))return;
+    let spots=Journey.waters.get(place);
+    if(!spots){
+      spots=[];const source=this.textures.get('map-'+place).getSourceImage() as HTMLCanvasElement,w=source.width,h=source.height,data=source.getContext?.('2d')?.getImageData(0,0,w,h).data;
+      const wet=(x:number,y:number)=>{if(!data||x<0||y<0||x>=w||y>=h)return false;const i=(y*w+x)*4,r=data[i],g=data[i+1],b=data[i+2];return b>r+35&&b>=g-8&&g>r+8&&r<130&&b<215};
+      // The sky is as blue, but it runs unbroken up to the picture's top.
+      const sky=(x:number,y:number)=>{while(y>0&&wet(x,y))y-=2;return y<=0};
+      for(let tries=0;tries<6000&&spots.length<70;tries++){const x=Math.floor(Math.random()*w/2)*2,y=Math.floor(Math.random()*h/2)*2;if(wet(x,y)&&wet(x-14,y)&&wet(x+14,y)&&wet(x,y-8)&&wet(x,y+8)&&!sky(x,y)&&spots.every(([a,b])=>Math.abs(a-x)+Math.abs(b-y)>20))spots.push([x,y,Math.random()*6.3])}
+      Journey.waters.set(place,spots);
+    }
+    if(!spots.length)return;this.glints=spots;this.sparkle=this.add.graphics();this.world.addAt(this.sparkle,2);
+  }
+  /** The glints twinkle by day, a short bright dash that widens and fades; fewer and fainter as night falls. */
+  private shimmer(){
+    const g=this.sparkle;if(!g?.active)return;g.clear();const t=this.time.now/1000,day=1-this.dusk()*.85;
+    for(const [x,y,phase] of this.glints){const a=Math.sin(t*1.3+phase*3)*1.6-.6;if(a<=0)continue;const w=a>.6?6:a>.3?4:2;g.fillStyle(0xffffff,Math.min(1,a)*.85*day).fillRect(x-w/2,y,w,2);if(a>.85)g.fillRect(x-1,y-2,2,6)}
+  }
+  /** The season's leaves or petals drifting down out of doors (not on the platforms), in whole art pixels, tumbling as they fall; the night shade darkens them with the rest. */
+  private seasonal(delta:number){
+    const g=this.drift;g.clear();if(this.pausedAt)return;
+    const date=new Date(clockMs()),day=date.getUTCMonth()*31+date.getUTCDate(),kyoto=inKyoto(this.nearestStation());
+    const colours=day>=2*31+24&&day<=3*31+15?[0xf6c8d4,0xfbe0e6,0xeeaebf]:day>=10*31+8&&day<=11*31+8?(kyoto?[0xd8402a,0xe86a2c,0xb8301e,0xf0a030]:[0xf2c83a,0xe8b02a,0xf6da5a]):null;
+    if(!colours||!this.outdoors()||this.modal?.getData('pause')){this.flakes=[];return}
+    const dt=Math.min(delta,50),petals=colours[0]===0xf6c8d4,count=petals?22:14;
+    while(this.flakes.length<count)this.flakes.push({x:Math.random()*1000-20,y:40+Math.random()*600,vx:.012+Math.random()*.02,vy:.02+Math.random()*.025,phase:Math.random()*6.3,spin:.002+Math.random()*.004,c:colours[Math.floor(Math.random()*colours.length)]});
+    const t=this.time.now;
+    for(const f of this.flakes){
+      f.x+=(f.vx+Math.sin(t*.0011+f.phase)*.03)*dt;f.y+=f.vy*dt;
+      if(f.y>650||f.x>980){f.y=40;f.x=Math.random()*1000-60}
+      const turn=Math.sin(t*f.spin+f.phase),x=Math.round(f.x/2)*2,y=Math.round(f.y/2)*2;g.fillStyle(f.c,1);
+      if(petals)g.fillRect(x,y,Math.abs(turn)>.5?4:2,2);
+      else if(Math.abs(turn)>.6){g.fillRect(x,y,6,2);g.fillRect(x+2,y-2,2,2)}else if(Math.abs(turn)>.25)g.fillRect(x,y,4,4);else g.fillRect(x,y,2,4);
+    }
+  }
+  /** A soft shadow under each person standing or walking (the traveller, commuters, friends: any `<who>-<face>-<frame>` frame), in whole art pixels; not under the seated, cut at the table. */
+  private footing(){
+    const g=this.feet;if(!g?.active)return;g.clear();
+    const under=(x:number,y:number,scale:number,alpha:number)=>{const w=Math.round(7*scale)*2,cx=Math.round(x/2)*2-w/2,cy=Math.round(y/2)*2+2;g.fillStyle(0x1c2418,.24*alpha).fillRect(cx+4,cy-2,w-8,2).fillRect(cx,cy,w,2).fillRect(cx+4,cy+2,w-8,2)};
+    for(const o of this.world.list){
+      if(o===this.player){if(this.player.visible&&this.sprite?.visible)under(this.player.x,this.player.y+6,2,this.sprite.alpha);continue}
+      if(!(o instanceof Phaser.GameObjects.Image)||!o.visible||o.alpha<.05||o.isCropped||!/-(up|down|left|right)-\d+$/.test(o.texture.key))continue;
+      under(o.x,o.y+o.displayHeight*(1-o.originY)-o.scaleY*2,o.scaleX,o.alpha);
+    }
+  }
   /** Nightfall (darkness on the clock): out of doors the scene turns a deep blue but where the lamps shine, the lit platforms dim evenly, a little; indoors the lights are always on. */
   private nightfall(){
     this.over.setPosition(this.world.x,this.world.y);this.rollShutters();this.pane?.setAlpha(darkness()*.85);
-    const k=this.dusk()*(this.outdoors()?1:this.place==='platform'?.4:0);this.shade.setVisible(k>0);this.neon?.setAlpha(k);if(this.twinkle){const {g,lights}=this.twinkle,t=performance.now();g.clear().setAlpha(k);if(k)for(const l of lights){const a=Phaser.Math.Clamp(Math.sin(t/l.pace+l.phase)*1.5+.5,0,1);if(a){g.fillStyle(l.c,a);g.fillRect(l.x,l.y,2,2)}}}if(!k)return;
-    const tint=Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(0xffffff),Phaser.Display.Color.ValueToColor(0x303c68),1,k);
-    this.shade.clear().fill(Phaser.Display.Color.GetColor(tint.r,tint.g,tint.b));
-    for(const [x,y,r,color,a=1,flat=1] of this.lamps())this.shade.stamp('light',undefined,x+this.world.x,y+this.world.y,{scaleX:r/16,scaleY:r/16*flat,tint:color,alpha:a*k,originX:.5,originY:.5});
+    const k=this.dusk()*(this.outdoors()?1:this.place==='platform'?.4:0),warm=this.lowSun()*(this.outdoors()?1:this.place==='platform'?.5:0),clouds=this.outdoors()&&this.place!=='vineyard'?1-this.dusk():0;this.shade.setVisible(k>0||warm>0||clouds>0);this.neon?.setAlpha(k);if(this.twinkle){const {g,lights}=this.twinkle,t=performance.now();g.clear().setAlpha(k);if(k)for(const l of lights){const a=Phaser.Math.Clamp(Math.sin(t/l.pace+l.phase)*1.5+.5,0,1);if(a){g.fillStyle(l.c,a);g.fillRect(l.x,l.y,2,2)}}}if(!k&&!warm&&!clouds)return;
+    // The low sun warms the light first (an amber at dusk, a rosier one at dawn); out of doors a violet twilight then, before the night's blue.
+    const mix=(a:number,b:number,t:number)=>{const c=Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(a),Phaser.Display.Color.ValueToColor(b),1,t);return Phaser.Display.Color.GetColor(c.r,c.g,c.b)};
+    const sun=mix(0xffffff,minuteOfDay(minutes())<720?0xffc6b8:0xffb070,warm*.75),dim=this.outdoors()?(k<.5?mix(sun,0xb08cb8,k*2):mix(0xb08cb8,0x303c68,k*2-1)):mix(sun,0x303c68,k);
+    this.shade.clear().fill(dim);
+    // By day, the shadows of a few high clouds drift slowly over the ground, out of doors, from the west; gone by nightfall.
+    if(clouds){const t=this.time.now/1000,span=this.mapWidth+900;for(const [seed,speed,r,y] of [[0,9,260,.3],[.45,7,200,.75],[.7,11,230,.5]] as const){const x=((seed*span+t*speed)%span)-450;this.shade.stamp('light',undefined,x+this.world.x,y*this.mapHeight+this.world.y,{scaleX:r/64,scaleY:r/64*.55,tint:0xb0bccc,alpha:.42*clouds,originX:.5,originY:.5})}}
+    if(!k)return;
+    for(const [x,y,r,color,a=1,flat=1] of this.lamps())this.shade.stamp('light',undefined,x+this.world.x,y+this.world.y,{scaleX:r/64,scaleY:r/64*flat,tint:color,alpha:a*k,originX:.5,originY:.5});
   }
   /** Past closing time the shutters come down: the staff see the traveller back through the gates into the concourse, which stays open, cancelling the entry of a ticket punched here and keeping the ticket of a trip that ended here. */
   private closeStation(){
