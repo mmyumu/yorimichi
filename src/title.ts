@@ -158,6 +158,13 @@ export function showTitle(start:()=>void){
     g.drawImage(scene,0,0);
     // The town's lights flicker now and then, behind the train.
     for(let k=0;k<5;k++){const x=(k*67+Math.floor(t/900)*31)%W;g.fillStyle='#fff6d0';g.fillRect(x,130+(k*7)%6,1,1)}
+    // The river moving: each row of it slid a pixel to and fro, as the water breaks the sky's colours and the lights.
+    for(let y=146;y<170;y++){const dx=Math.round(Math.sin(t/650+y*1.3)*.7+Math.sin(t/1100-y*.4)*.5);if(dx)g.drawImage(scene,0,y,W,1,dx,y,W,1)}
+    // Stars twinkling high up, each at its own pace; now and then one falls across the sky.
+    for(let k=0;k<16;k++){const x=(k*97+23)%W,y=4+(k*37)%52,a=Math.sin(t/(380+k*53)+k*2.1);if(a>.35&&!(x>30&&x<58&&y<36)){g.fillStyle=k%3?'#c8cdf0':'#fffef2';g.fillRect(x,y,1,1);if(a>.93){g.fillStyle='#8a90c0';g.fillRect(x-1,y,1,1);g.fillRect(x+1,y,1,1);g.fillRect(x,y-1,1,1);g.fillRect(x,y+1,1,1)}}}
+    {const cycle=t%9000;if(cycle<520){const k=Math.floor(t/9000),f=cycle/520,x0=90+(k*113)%200,y0=6+(k*29)%22,x=Math.round(x0+f*46),y=Math.round(y0+f*18);for(let i=0;i<7;i++){g.fillStyle=i?`rgba(255,246,208,${(1-i/7)*(1-f*.6)})`:'#fffef2';g.fillRect(x-i*2,y-Math.round(i*.8),2,1)}}}
+    // The lanterns across the street breathing a little.
+    for(let x=10;x<W;x+=22){const y=Math.round(176+Math.sin(x/W*Math.PI*3)*3)+1;g.fillStyle=`rgba(255,170,110,${.25+.25*Math.sin(t/420+x)})`;g.fillRect(x-1,y+2,3,4)}
     // A train every twelve seconds, along the viaduct.
     const run=(t%12000)/12000*(W+cars.width+400)-cars.width;g.drawImage(cars,Math.round(W-run),128);
     if(phase==='look'||phase==='mode')box(g,0,0,W,H,'#0b0a1655');
