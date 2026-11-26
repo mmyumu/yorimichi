@@ -2538,7 +2538,9 @@ class Journey extends Phaser.Scene {
     if(this.canWalk(nx,this.player.y))this.player.x=nx;if(this.canWalk(this.player.x,ny))this.player.y=ny;
     const was=this.moving;this.moving=!!(x||y);if(this.moving)this.stayed=-1;this.walk+=delta;if(this.moving?this.time.now-this.kept>1000:was)this.keep();
     if(this.moving)this.facing=Math.abs(x)>Math.abs(y)?(x<0?'left':'right'):(y<0?'up':'down');
-    this.sprite.setTexture(`traveller-${this.facing}-${this.moving?Math.floor(this.walk/75)%3:0}`);
+    // Standing, the traveller blinks every few seconds (not seen from behind).
+    const shut=!this.moving&&this.facing!=='up'&&this.time.now%3700<130;
+    this.sprite.setTexture(shut?`traveller-${this.facing}-blink`:`traveller-${this.facing}-${this.moving?Math.floor(this.walk/75)%3:0}`);
     const messages:Record<string,string>={adjust:'Fare adjustment',window:'Staff window',ticket:'Buy a ticket',local:'Ticket gates',shinkansen:'Shinkansen gates',shop:'NewDays',stamp:'Station stamp',staff:'Staff',exit:'Exit',areaMap:'Area map',bus:'Bus stop',bin:'Bin',atm:'ATM',konbini:'Konbini',lane:'← The way home',home:'102 · Home',bed:'Bed',uber:'Uber · Lorenzo',return:'Back to the station',photo:'Keep a memory',photo2:'Keep a memory',bowl:'Offering bowl'};
     const near=this.nearby();
     // Only a deliberate queue click before arrival or a door click after arrival arms automatic boarding.

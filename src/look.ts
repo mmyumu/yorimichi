@@ -26,7 +26,7 @@ export function loadLook():Look{
   return {...firstLook};
 }
 export const saveLook=(look:Look)=>{try{localStorage.setItem(key,JSON.stringify(look))}catch{}};
-const colors=(look:Look,part:keyof Look)=>parts.find(p=>p.key===part)!.choices[look[part]].colors;
+export const colors=(look:Look,part:keyof Look)=>parts.find(p=>p.key===part)!.choices[look[part]].colors;
 
 /** A colour lighter (`amount` > 0) or darker, mixed towards white or black. */
 const lighten=(hex:string,amount:number)=>'#'+[1,3,5].map(i=>{const v=parseInt(hex.slice(i,i+2),16),t=amount>0?255:0;return Math.round(v+(t-v)*Math.abs(amount)).toString(16).padStart(2,'0')}).join('');

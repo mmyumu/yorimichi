@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { exitName, hasShinkansen, inKyoto, machineKinds, stations, tracksFor, type Hub, type Konbini, type Platform, type Service } from './network';
-import { loadLook, paintTraveller } from './look';
+import { colors, loadLook, paintTraveller } from './look';
 import { looks, type Look } from './people';
 import { onTokyoBoard } from './tokyo-fares';
 import { stampInk } from './stamps';
@@ -58,6 +58,10 @@ export function makeArt(scene:Phaser.Scene){
   // 16×24 traveller sprite, four facings and three animation frames, as chosen on a new journey (look.ts).
   const look=loadLook();
   for(const face of ['down','up','left','right'])for(let frame=0;frame<3;frame++){const t=scene.textures.createCanvas(`traveller-${face}-${frame}`,20,28)!;paintTraveller(t.context,face,frame,look);t.refresh()}
+  // A blink for each facing that shows the eyes: the standing frame, its eye pixels (row 10, the eyes' colour) painted over in the skin's; none behind glasses or a visor, where no eye shows.
+  {const [eye]=colors(look,'eyes'),[skin]=colors(look,'skin'),hex=(c:string)=>parseInt(c.slice(1,7),16);
+    for(const face of ['down','left','right']){const t=scene.textures.createCanvas(`traveller-${face}-blink`,20,28)!,g=t.context;paintTraveller(g,face,0,look);const row=g.getImageData(0,10,20,1);
+      for(let x=0;x<20;x++){const [r,gr,b,a]=row.data.slice(x*4,x*4+4);if(a&&(r<<16|gr<<8|b)===hex(eye)){g.fillStyle=skin;g.fillRect(x,10,1,1)}}t.refresh()}}
 }
 
 /** The street outside a sight, on first use: its entrance in the middle of the back, on the layout of the street outside a station (makeTown, whose road, crossing, street lights and bus stop are here too, so that main.ts shares them, Lorenzo's Uber included):
