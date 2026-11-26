@@ -398,6 +398,13 @@ export function makeHub(scene:Phaser.Scene,hub:Hub){
     // きっぷうりば on the wall beside the station's name, clear of the fare board.
     {const x=Math.max(291,nameL+nameW+3);r(x,34,52,9,'#2f3638');r(x+2,35,7,7,'#ffffff');t(x+3,36,'券','#1d2622');t(x+12,36,'きっぷうりば','#ffffff')}
     r(130,122,232,3,'#5a6650');
+    // The polished floor: the machines' fronts mirrored faintly below their plinth, fading within a dozen rows (not the Kyoto stone), and the ceiling's light lying across the tiles in two
+    // long dithered sheens.
+    if(!kyoto){
+      const copy=document.createElement('canvas');copy.width=g.canvas.width;copy.height=g.canvas.height;copy.getContext('2d')!.drawImage(g.canvas,0,0);
+      g.save();g.imageSmoothingEnabled=false;for(let i=0;i<14;i++){g.globalAlpha=.32*(1-i/14);g.drawImage(copy,130*2,(121-i)*2,232*2,2,130,125+i,232,1)}g.restore();
+      for(const [cx,cy,hw] of [[246,168,150],[246,262,190]] as const)for(let j=-3;j<=3;j++){const w=Math.round(hw*Math.sqrt(1-(j/4)**2));dither(cx-w,cy+j,w*2,1,j===0?'#ffffff70':Math.abs(j)<2?'#ffffff48':'#ffffff28')}
+    }
     // Tactile paving along the machines.
     r(170,128,170,5,'#e8c440');for(let x=171;x<339;x+=4)r(x,129+(x%8<4?0:2),2,1,'#cfa72c');
     // Before the left poster, standing on the floor beside the paving, the commemorative stamp stand (main.ts: the 'stamp' hotspot, its solid): a little wooden desk under its sign, the stamp on its ink pad and the sample sheet.

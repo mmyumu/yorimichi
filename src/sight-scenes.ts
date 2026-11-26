@@ -88,7 +88,7 @@ function kit(g:CanvasRenderingContext2D,seed:number,top:CanvasRenderingContext2D
   const ridge=(foot:number,peaks:[number,number,number][],c:string,leaf:string,phase=0)=>{const top=(x:number)=>foot-peaks.reduce((h,[px,ph,spread])=>h+ph*Math.exp(-(((x-px)/spread)**2)),0)-3-Math.sin(x/23+phase)*2-Math.sin(x/9+phase*2)*1.2-Math.sin(x/4+phase);for(let x=0;x<480;x+=2){const y=top(x);r(x,y,2,foot-y,c);for(let n=0;n<(foot-y)/5;n++)r(x,y+2+int(Math.max(1,foot-y-2)),2+int(3),1+int(2),leaf)}};
   const water=(x:number,y:number,w:number,h:number,base='#4f8fa8',spark='#8cc0cf',n=w*h/170)=>{r(x,y,w,h,base);for(let i=0;i<n;i++)r(x+int(Math.max(1,w-8)),y+int(h),4+int(6),1,spark)};
   /** A picture of the box, upside down about `line` (halfway between its foot and the water's edge). */
-  const ripples=(x:number,y:number,w:number,h:number)=>{for(let yy=y;yy<y+h;yy+=3)for(let i=0;i<w/30;i++)r(x+int(w),yy,3+int(9),1,'#ffffff24')};
+  const ripples=(x:number,y:number,w:number,h:number)=>{waving.push([x,y,w,h]);for(let yy=y;yy<y+h;yy+=3)for(let i=0;i<w/30;i++)r(x+int(w),yy,3+int(9),1,'#ffffff24')};
   const mirror=(x:number,y:number,w:number,h:number,line:number,a=.55)=>{g.save();g.imageSmoothingEnabled=false;g.globalAlpha=a;g.translate(0,line*2);g.scale(1,-1);g.drawImage(g.canvas,x*2,y*2,w*2,h*2,x,y,w,h);g.restore();ripples(x,line*2-y-h,w,h)};
   /** `paint` again upside down about `line`, faint: what stands on the water, without what is behind it. */
   const reflect=(line:number,a:number,paint:()=>void)=>{g.save();g.globalAlpha=a;g.translate(0,line*2);g.scale(1,-1);paint();g.restore()};
@@ -1141,8 +1141,12 @@ const topLayer=(w:number,h:number)=>{const c=document.createElement('canvas');c.
 /** What an avenue paints over makeSightRoad's street, its picture's height, and the lifting done once it stands. */
 export function dressRoad(scene:Phaser.Scene,place:string){const avenue=avenues[place],top=topLayer(480,avenue.layout.height),glow=topLayer(480,avenue.layout.height);return {height:avenue.layout.height,dress:(g:CanvasRenderingContext2D)=>{const k=kit(g,seedOf(place),top,glow);avenue.draw(k);standPosts(scene,place,k)},lifted:(picture:HTMLCanvasElement)=>lift(scene,place,picture,top.canvas,avenue.layout,480,avenue.layout.height,glow.canvas)}}
 /** A place's picture, once: `map-<place>`, with `map-<place>-over`, the boxes of it the traveller walks under, and `map-<place>-lit`, those that shine through the night. */
+/** The boxes of still water with a reflection in it (`ripples`), by place: main.ts slides their rows to and fro (`waver`). Filled as each scene is drawn. */
+let waving:Box[]=[];const waves=new Map<string,Box[]>();
+export const wavesOf=(place:string)=>waves.get(place)??[];
 export function makeScene(scene:Phaser.Scene,place:string){
   if(scene.textures.exists('map-'+place))return;
+  waving=[];waves.set(place,waving);
   const {layout,draw}=scenes[place],w=layout.width??480,h=layout.height??320,texture=mapCanvas(scene,'map-'+place,w,h),g=texture.context,top=topLayer(w,h),glow=topLayer(w,h),k=kit(g,seedOf(place),top,glow);
   draw(k);
   standPosts(scene,place,k);
