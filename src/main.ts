@@ -183,6 +183,8 @@ class Journey extends Phaser.Scene {
   private rainG!:Phaser.GameObjects.Graphics;private drops:{x:number;y:number;to:number;v:number;splash:number}[]=[];
   // Now and then by day, a few birds crossing high over the place out of doors (`birds`): their flock, when the next is due.
   private flock!:Phaser.GameObjects.Graphics;private flyers:{x:number;y:number;phase:number}[]=[];private flightDir=1;private flightDue=8000;
+  // The stars in a clear night's sky (`starlight`): spots found once per map where the sky runs up to the picture's top, above the night's shade.
+  private starG!:Phaser.GameObjects.Graphics;private stars:[number,number,number][]=[];private static skies=new Map<string,[number,number,number][]>();
   private drift!:Phaser.GameObjects.Graphics;private flakes:{x:number;y:number;vx:number;vy:number;phase:number;spin:number;c:number}[]=[];
   // Gamepad buttons last frame (20/21: stick or d-pad up/down, for menu steps), so presses act once.
   private padPrev:boolean[]=[];
@@ -292,12 +294,12 @@ class Journey extends Phaser.Scene {
     makeArt(this);vivid(this);startClock(loadSave().clock);this.fedAt=minutes();
     // A lamp's light: a disc fading out in steps, pixel-hard.
     {const t=this.textures.createCanvas('light',128,128)!,g=t.context,img=g.createImageData(128,128);for(let y=0;y<128;y++)for(let x=0;x<128;x++){const d=Math.hypot(x-63.5,y-63.5)/64;img.data.set([255,255,255,d<1?Math.round(255*(1-d*d)**2.2):0],(y*128+x)*4)}g.putImageData(img,0,0);t.refresh();t.setFilter(Phaser.Textures.FilterMode.LINEAR)}
-    this.shade=this.add.renderTexture(0,0,960,640).setOrigin(0).setDepth(5).setBlendMode(Phaser.BlendModes.MULTIPLY).setVisible(false);this.over=this.add.container(0,0).setDepth(6);this.drift=this.add.graphics().setDepth(4.9);this.rainG=this.add.graphics().setDepth(5.5);this.flock=this.add.graphics().setDepth(4.91);
+    this.shade=this.add.renderTexture(0,0,960,640).setOrigin(0).setDepth(5).setBlendMode(Phaser.BlendModes.MULTIPLY).setVisible(false);this.over=this.add.container(0,0).setDepth(6);this.drift=this.add.graphics().setDepth(4.9);this.rainG=this.add.graphics().setDepth(5.5);this.flock=this.add.graphics().setDepth(4.91);this.starG=this.add.graphics().setDepth(5.2);
     // A faint vignette, the screen's corners a little dimmer than its middle, multiplied over every place (under the night's shade and the HUD).
     if(!this.textures.exists('vignette')){const t=this.textures.createCanvas('vignette',240,160)!,g=t.context;g.setTransform(1,0,0,160/240,0,0);const grad=g.createRadialGradient(120,120,60,120,120,150);grad.addColorStop(0,'#ffffff');grad.addColorStop(.55,'#f6f4f2');grad.addColorStop(1,'#c9c8d2');g.fillStyle=grad;g.fillRect(0,0,240,240);t.refresh();t.setFilter(Phaser.Textures.FilterMode.LINEAR)}
     this.add.image(0,0,'vignette').setOrigin(0).setDisplaySize(960,640).setDepth(4.95).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // Nightfall once the frame has moved everything, the scroll included: earlier, the lights over the world would trail it by a frame.
-    this.events.on(Phaser.Scenes.Events.POST_UPDATE,()=>{if(this.player){this.footing();this.seasonal(this.game.loop.delta);this.rainfall(this.game.loop.delta);this.birds(this.game.loop.delta);this.shimmer();this.nightfall()}});
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE,()=>{if(this.player){this.footing();this.seasonal(this.game.loop.delta);this.rainfall(this.game.loop.delta);this.birds(this.game.loop.delta);this.starlight();this.shimmer();this.nightfall()}});
     this.input.addPointer(3);
     this.keys=this.input.keyboard!.createCursorKeys();
     this.input.keyboard!.on('keydown',(event:KeyboardEvent)=>{if(['KeyW','KeyA','KeyS','KeyD'].includes(event.code))this.held.add(event.code);else if(['KeyE','Space','Enter'].includes(event.code)&&!event.repeat){if(this.story&&!this.modal)this.storyToggle();else this.interact()}else if(this.modal?.getData('talk')&&event.code.startsWith('Arrow')&&!event.repeat){const c=this.modal;(c.getData('ring') as Phaser.GameObjects.Rectangle).setVisible(true);this.focusChoice(c,c.getData('focus')+(event.code==='ArrowLeft'||event.code==='ArrowUp'?-1:1))}else if(event.code==='KeyT'&&!event.repeat)this.debugTime();else if(event.code==='KeyG'&&!event.repeat&&debugAllowed){event.preventDefault();this.debugGo()}else if(event.code==='KeyF'&&!event.repeat&&debugAllowed&&!this.modal){this.needs=freshNeeds();this.fedAt=minutes();this.keep()}else if(event.code==='KeyM'&&!event.repeat&&debugAllowed&&!this.modal){debugMoney(this.wallet);machineSound('coin');this.refreshPurse()}else if(event.code==='KeyP'&&!event.repeat)this.openPhone();else if(event.code==='Escape'&&!event.repeat){if(!this.modal)this.menu();else (this.modal.getData('choices') as PadChoice[]|undefined)?.at(-1)?.[1]()}});
@@ -456,7 +458,7 @@ class Journey extends Phaser.Scene {
     // Lorenzo's Uber, waiting in the street of the station he is at.
     if((place==='town'&&this.phone.lorenzo.at===this.townId()||road&&this.phone.lorenzo.at===place)&&this.phone.lorenzo.state==='here')this.parkCar();
     // Out of doors, the outlines stay lit over the night.
-    this.feet=this.add.graphics();this.world.addAt(this.feet,1);this.waterOf(place);this.glow=this.add.graphics();(this.outdoors()?this.over:this.world).add(this.glow);
+    this.feet=this.add.graphics();this.world.addAt(this.feet,1);this.waterOf(place);this.skyOf();this.glow=this.add.graphics();(this.outdoors()?this.over:this.world).add(this.glow);
     this.marker=this.add.circle(0,0,9,0xf3d28e,.35).setStrokeStyle(2,0xffedb9).setVisible(false);this.world.add(this.marker);
     this.player=this.add.container(...(back?[back.side==='west'?150:810,520]:[480,isHub(place)?490:place==='town'?328:place==='corridor'?this.corridor().gates*2-56:place==='platform'?320:410]) as [number,number]);if(at&&this.canWalk(at.x,at.y))this.player.setPosition(at.x,at.y);this.world.add(this.player);
     if(scenic(place)&&!(at&&this.canWalk(at.x,at.y))){const [x,y]=layoutOf(place)!.start;this.player.setPosition(x*2,y*2)}
@@ -2307,7 +2309,9 @@ class Journey extends Phaser.Scene {
     if(this.place==='kyoto-lane')return [[385,286,28,0xfff1cc],[385,350,84,0xfff1cc,.7],[130,264,44,0xfff1cc,.8],[758,220,48,0xe4f4ff,.8],[798,122,26,0xe4f4ff,.6],[682,178,14,0xfff6d0],[682,372,96,0xfff1cc,.8,.4]];
     if(this.place==='home-street')return [...(this.car?[[this.car.x+60,this.car.y,22,0xfff4c0],[this.car.x+104,this.car.y+8,48,0xfff1cc,.55],[this.car.x-62,this.car.y,12,0xff4a3a,.8]] as Lamp[]:[]),...homeLights.flatMap((x):Lamp[]=>[[x*2,127,14,0xfff6d0],[x*2,242,100,0xfff1cc,.8,.4]]),[543,194,26,0xe4f4ff,.8],[497,194,26,0xe4f4ff,.8],[520,234,60,0xe4f4ff,.6,.4],...[632,660,688].map((x):Lamp=>[1440-(x-5)*2,170,44,0xfff1cc,.7])];
     if(this.place==='vineyard')return [...vineBulbs.map(([x,y]):Lamp=>[x*2+2,y*2+4,14,0xfff2b0]),...vineBulbs.filter((_,i)=>i%3===1).map(([x,y]):Lamp=>[x*2,y*2+40,70,0xfff1cc,.6,.5]),[192,220,40,0xf2cf7c,.8],[870,370,60,0xffe8a8,.7,.5]];
-    if(scenic(this.place))return [...(layoutOf(this.place)!.lamps??[]).map(([x,y,r,color=0xfff1cc,a=1,flat=1]):Lamp=>[x*2,y*2,r*2,color,a,flat]),...this.hikeLamps()];
+    // A scramble's cars too: their headlights and the pool they throw ahead, their tail lights.
+    if(scenic(this.place))return [...(layoutOf(this.place)!.lamps??[]).map(([x,y,r,color=0xfff1cc,a=1,flat=1]):Lamp=>[x*2,y*2,r*2,color,a,flat]),...this.hikeLamps(),
+      ...this.traffic.flatMap(({image:{x,y,flipX}}):Lamp[]=>{const dir=flipX?-1:1;return [[x+dir*58,y-18,16,0xfff4c0],[x+dir*100,y-8,44,0xfff1cc,.45,.5],[x-dir*58,y-18,10,0xff4a3a,.8]]})];
     return [];
   }
   /** The concourse's shutters, ribbed, in art px over makeHub's landmarks: the office, the central gates, the machines, then the transfer gates or the shop front under its sign.
@@ -2342,6 +2346,23 @@ class Journey extends Phaser.Scene {
     const t=this.time.now/1000;for(const strip of this.wavers)strip.x=Math.round(Math.sin(t*1.7+strip.getData('row')*.55)*.8+Math.sin(t*.9-strip.getData('row')*.21)*.5)*2;
     const g=this.sparkle;if(!g?.active)return;g.clear();const day=(1-this.dusk()*.85)*(1-rain()*.85);
     for(const [x,y,phase] of this.glints){const a=Math.sin(t*1.3+phase*3)*1.6-.6;if(a<=0)continue;const w=a>.6?6:a>.3?4:2;g.fillStyle(0xffffff,Math.min(1,a)*.85*day).fillRect(x-w/2,y,w,2);if(a>.85)g.fillRect(x-1,y-2,2,6)}
+  }
+  /** The open sky of an out-of-doors map, read once from its picture: blue or grey-blue columns running unbroken up to its top, at least 16 px of them, a star's spot every so often. */
+  private skyOf(){
+    this.stars=[];if(!this.outdoors())return;const key=(this.world.list[0] as Phaser.GameObjects.Image).texture.key;
+    let spots=Journey.skies.get(key);
+    if(!spots){
+      spots=[];const source=this.textures.get(key).getSourceImage() as HTMLCanvasElement,w=source.width,data=source.getContext?.('2d')?.getImageData(0,0,w,Math.min(source.height,400)).data;
+      const blue=(x:number,y:number)=>{if(!data)return false;const i=(y*w+x)*4,r=data[i],g=data[i+1],b=data[i+2];return b>r+12&&b>=g-4&&r+g+b>330};
+      if(data)for(let tries=0;tries<3000&&spots.length<60;tries++){const x=Math.floor(Math.random()*w/2)*2,y=Math.floor(Math.random()*180/2)*2;let top=y;while(top>=0&&blue(x,top))top-=2;if(top<0&&y>=16&&blue(x,y)&&blue(x,y+8))spots.push([x,y,Math.random()*6.3])}
+      Journey.skies.set(key,spots);
+    }
+    this.stars=spots;
+  }
+  /** On a clear night the stars come out over the sky, each twinkling at its own pace, fading in with the dark. */
+  private starlight(){
+    const g=this.starG;g.clear();const k=Math.max(0,this.dusk()-.4)/.6*(1-rain());if(!k||!this.stars.length||!this.outdoors())return;const t=this.time.now/1000;
+    for(const [x,y,phase] of this.stars){const a=(.55+.45*Math.sin(t*(.8+phase*.15)+phase*7))*k,sx=x+this.world.x,sy=y+this.world.y;g.fillStyle(phase>5.5?0xffe8b0:0xeef2ff,a).fillRect(sx,sy,2,2);if(phase<.8&&a>.7)g.fillStyle(0xeef2ff,a*.4).fillRect(sx-2,sy,6,2).fillRect(sx,sy-2,2,6)}
   }
   /** A flock of three to six birds crossing the screen high up, flapping out of step, one every half a minute or so out of doors by day and dry weather; none while paused. */
   private birds(delta:number){
