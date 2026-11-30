@@ -23,6 +23,15 @@ export function makeChange(amount:number){
   for(const value of [5000,1000,500,100,50,10,5,1])while(amount>=value){pieces.push(value);amount-=value;}
   return pieces;
 }
+/** Pays `amount` from the purse by hand: the smallest pieces first until it is covered, then any piece not needed after all handed back, the change in as few pieces as possible.
+ * False, the purse untouched, when it holds too little. */
+export function payFrom(wallet:Wallet,amount:number){
+  if(walletTotal(wallet)<amount)return false;
+  const given:number[]=[];let sum=0;
+  for(const v of [...coins,...notes])for(let n=wallet[v]??0;n>0&&sum<amount;n--){given.push(v);sum+=v}
+  for(let i=given.length-1;i>=0;i--)if(sum-given[i]>=amount){sum-=given[i];given.splice(i,1)}
+  for(const v of given)wallet[v]--;for(const v of makeChange(sum-amount))wallet[v]=(wallet[v]??0)+1;saveWallet(wallet);return true;
+}
 /** Where the i-th coin lies in a loose heap: x and y from -1 to 1 across the heap, the turn in degrees (a quarter turn at a time, so it stays crisp). Fixed for a coin, so a heap does not shuffle when redrawn. */
 export function heapSpot(value:number,i:number){
   const noise=(k:number)=>{const s=Math.sin((i+1)*12.9898+value*.37+k*78.233)*43758.5453;return s-Math.floor(s)};

@@ -7,7 +7,7 @@ import { alightAt, deckFor, lineAt, onTimetable, runOf, stopEn, type Deck, type 
 import { MachineHall } from './machine-hall';
 import { TicketGate } from './ticket-gate';
 import { openInventory } from './inventory';
-import { Atm } from './atm';
+import { Atm, chargeBank, loadBalance } from './atm';
 import { Shop, type Chain } from './konbini';
 import { Vending } from './vending';
 import { Cat } from './cat';
@@ -40,7 +40,7 @@ import { addMinutes, clockMs, darkness, dayLabel, golden, dayOf, hhmm, inService
 import { openDepartures, onTokyoBoard, tokyoStations } from './tokyo-fares';
 import { bless, blessedFor, blessing, carried, feed, filling, freshNeeds, needFactor, spend } from './needs';
 import { goodNamed } from './goods';
-import { coinCount, debugMoney, drainFactor, loadWallet, machineSound, walletTotal } from './wallet';
+import { coinCount, debugMoney, drainFactor, loadWallet, machineSound, payFrom, walletTotal } from './wallet';
 
 import { looks, type Figure } from './people';
 import { BusFare } from './bus-fare';
@@ -800,7 +800,7 @@ class Journey extends Phaser.Scene {
     if(this.modal)return;
     if(this.story&&this.storyAct(near))return;
     if(this.hikeUse(near))return;
-    if(near.startsWith('stairs')){this.climb(Number(near.slice(6,-1)),near.endsWith('L'));return}if(!near&&(this.place==='corridor'||this.place==='platform'||isHub(this.place)&&!stationOpen()))return;if(near.startsWith('door')){this.tryBoard(near);return}if(near.startsWith('vending')){this.vending(near.split('-')[2] as VendorId);return}
+    if(near.startsWith('stairs')){this.climb(Number(near.slice(6,-1)),near.endsWith('L'));return}if(!near)return;if(near.startsWith('door')){this.tryBoard(near);return}if(near.startsWith('vending')){this.vending(near.split('-')[2] as VendorId);return}
     switch(near){
       case 'ticket':this.ticketTerminal();break;
       case 'local':case 'shinkansen':this.ticketGate(near as Service);break;
@@ -857,7 +857,6 @@ class Journey extends Phaser.Scene {
       case 'walkBack':this.walkBack();break;
       case 'bowl':this.offering();break;
       case 'photo':case 'photo2':{const page=near==='photo2'?layoutOf(this.place)!.second!.page:this.pageHere();this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]));this.photoBook(page);break}
-      default:this.dialog('Welcome to Japan','Tap the map to move, or tap a spot to walk there.\nKeyboard: arrows or WASD (ZQSD on AZERTY), E or Space to interact.\nGamepad: stick or D-pad, A to interact.\nPhone: tap it in the corner, P or RB.\n\nTicket machines on the back wall.\nFollow the signs or ask at the ticket office.');
     }
   }
   /** The gates in first person: the ticket goes into the slot and is taken back at the far end, then the departures; a wrong one is handed back.
@@ -896,13 +895,39 @@ class Journey extends Phaser.Scene {
     });
   }
   /** The staffed window beside the gates, inside the corridor (the ticket office's counters, seen from the paid side): whatever went wrong with the tickets, the agent lets the traveller out through the side gate. A ticket punched
-   * here on the way in gets its entry cancelled (入場取消) and comes back unpunched; the ticket of a trip that ended here stays with the agent (paying a missing fare here is still to come). */
+   * here on the way in gets its entry cancelled (入場取消) and comes back unpunched, free. Otherwise the trip is settled: nothing more for a ticket that covers it, the difference for a short one,
+   * and with no ticket good for here the fare from the farthest station this one has a fare to (`farthestFare`), as JR charges when it cannot tell where the trip began. The agent keeps the tickets of the trip.
+   * What the purse cannot cover becomes a fine on the bank account at home: the fare and twice it again (増運賃), shown leaving the account (`bankCharge`). */
   private staffWindow(){
-    const {hub,service}=this.gateway!,entered=this.tickets.find(t=>t.kind!=='adjust'&&t.punched===hub),travelled=this.tickets.filter(t=>t.kind==='adjust'||!!t.punched&&t.punched!==hub);
-    const body=entered?'“You came in here and did not travel? I will cancel the entry (入場取消).”\nYour ticket comes back unpunched, good for another trip.':travelled.length?'“Trouble at the gates? Let me see your ticket.”\nThe agent keeps the ticket of your trip.':'“No ticket? Never mind.”';
-    this.dialog('みどりの窓口 / Staff window',`${body}\nThey can let you out through the side gate.`,[['Go out through the side gate',()=>{
-      if(entered)delete entered.punched;this.tickets=this.tickets.filter(t=>!travelled.includes(t));this.loadPlace(hub,service==='local'?{x:202,y:262}:{x:836,y:262});
+    const {hub,service}=this.gateway!,station=stations[hub],entered=this.tickets.find(t=>t.kind!=='adjust'&&t.punched===hub),travelled=this.tickets.filter(t=>t.kind==='adjust'||!!t.punched&&t.punched!==hub);
+    const owed=travelled.map(t=>fareDue(t,station.ja)).filter((due):due is number=>due!==null),due=entered?0:owed.length?Math.min(...owed):this.farthestFare(station.ja),fine=due*3,cash=walletTotal(this.wallet)>=due;
+    const out=()=>{if(entered)delete entered.punched;this.tickets=this.tickets.filter(t=>!travelled.includes(t));this.loadPlace(hub,service==='local'?{x:202,y:262}:{x:836,y:262})};
+    const body=entered?'“You came in here and did not travel? I will cancel the entry (入場取消).”\nYour ticket comes back unpunched, good for another trip.'
+      :owed.length?due?`“Your ticket falls short of the trip. That is ¥${due.toLocaleString('en-US')} more.”\nThe agent keeps the ticket of your trip.`:'“Trouble at the gates? Let me see your ticket.”\nThe agent keeps the ticket of your trip.'
+      :`“No ticket for here? Then it is the fare from the farthest station: ¥${due.toLocaleString('en-US')}.”${travelled.length?'\nThe agent keeps the ticket of your trip.':''}`;
+    const tail=!due?'\nThey can let you out through the side gate.':cash?'\nPay, and they let you out through the side gate.':`\nYour purse cannot cover it: the fare and twice it again (増運賃), ¥${fine.toLocaleString('en-US')}, will be charged to your bank account.`;
+    const label=!due?'Go out through the side gate':cash?`Pay ¥${due.toLocaleString('en-US')} and go out`:`Accept the ¥${fine.toLocaleString('en-US')} fine and go out`;
+    this.dialog('みどりの窓口 / Staff window',body+tail,[[label,()=>{
+      if(!due){out();return}
+      if(payFrom(this.wallet,due)){machineSound('coin');out();this.refreshPurse();return}
+      const before=loadBalance(),after=chargeBank(fine);out();this.bankCharge(before,after);
     }]]);
+  }
+  /** The highest fare by local lines from any station to `ja` (fares.ts): what a traveller without a ticket pays, the trip's start unknown. */
+  private farthestFare(ja:string){return Math.max(0,...Object.values(stations).map(s=>s.ja===ja?null:fareBetween(s.ja,ja)).filter((fare):fare is number=>fare!==null))}
+  /** Money leaving the bank account at home, under the purse on the top band: a paper card with the balance, the amount in red rising off it while the balance counts down to `after`, then gone. */
+  private bankCharge(before:number,after:number){
+    const font='"Yorimichi Pixel","Yorimichi JP",monospace',[px,py,pw,ph]=hudLayout.purse,x=px*2,y=(py+ph)*2+10,yen=(v:number)=>(v<0?'-¥':'¥')+Math.abs(Math.round(v)).toLocaleString('en-US');
+    const card=this.add.container(x,y).setDepth(11).setAlpha(0);this.hud.add(card);
+    card.add([this.add.rectangle(2,2,pw*2,52,0x0b0a16).setOrigin(0),this.add.rectangle(0,0,pw*2,52,0x5a3f2c).setOrigin(0),this.add.rectangle(2,2,pw*2-4,48,0xefe3c2).setOrigin(0),this.add.rectangle(6,6,pw*2-12,2,0xd6c49a).setOrigin(0),
+      this.add.text(10,10,'銀行 BANK',{fontFamily:font,fontSize:12,color:'#8a7558'})]);
+    const figure=this.add.text(10,26,yen(before),{fontFamily:font,fontSize:18,color:before<0?'#c0463a':'#3a2a20'}),minus=this.add.text(pw*2-8,26,'-'+yen(before-after),{fontFamily:font,fontSize:18,color:'#c0463a',stroke:'#fff6e0',strokeThickness:3}).setOrigin(1,0).setAlpha(0);
+    card.add([figure,minus]);machineSound('reject');
+    this.tweens.add({targets:card,alpha:1,y:y+4,duration:250,ease:'Back.Out'});
+    this.tweens.add({targets:minus,alpha:1,y:-4,delay:500,duration:400,ease:'Back.Out',onComplete:()=>{this.tweens.add({targets:card,x:{from:x-3,to:x+3},duration:50,yoyo:true,repeat:3,onComplete:()=>card.setX(x)});
+      this.tweens.addCounter({from:before,to:after,duration:1100,ease:'Cubic.Out',onUpdate:tween=>{const v=tween.getValue()??after;figure.setText(yen(v)).setColor(v<0?'#c0463a':'#3a2a20')}});
+      this.tweens.add({targets:minus,y:-24,alpha:0,delay:1300,duration:900,ease:'Quad.In'});
+      this.tweens.add({targets:card,alpha:0,delay:3200,duration:500,onComplete:()=>card.destroy(true)})}});
   }
   /** The fare adjustment machine by the exit gates (のりこし精算機): it takes a ticket that falls short of the trip and, the rest paid, issues a 精算券 to leave with. */
   private fareAdjust(){

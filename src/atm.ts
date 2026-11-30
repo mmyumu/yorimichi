@@ -13,11 +13,13 @@ type Lang='ja'|'en';
 type Out={kind:'card'}|{kind:'receipt';lines:string[]}|{kind:'cash';notes:number[]};
 // The traveller's bank account at home, kept between sessions; the PIN is on the memo in the wallet.
 const bankKey='yorimichi-bank',pinCode='0815',fee=110,limit=100000;
-export const loadBalance=()=>{try{const raw=localStorage.getItem(bankKey),v=Number(raw);if(raw!==null&&Number.isFinite(v)&&v>=0)return v}catch{}return 300000};
+export const loadBalance=()=>{try{const raw=localStorage.getItem(bankKey),v=Number(raw);if(raw!==null&&Number.isFinite(v))return v}catch{}return 300000};
 const saveBalance=(v:number)=>{try{localStorage.setItem(bankKey,JSON.stringify(v))}catch{}};
 // The bank running each chain's machines, named on the plate over the screen.
 const banks:Record<Konbini,[string,string,string]>={seven:['セブン銀行','Seven Bank','#d6402e'],family:['イーネット','E-net','#2c8a4a'],lawson:['ローソン銀行','Lawson Bank','#1f5fbf']};
-const yen=(v:number)=>'¥'+v.toLocaleString('en-US');
+const yen=(v:number)=>(v<0?'-¥':'¥')+Math.abs(v).toLocaleString('en-US');
+/** A fine charged to the account at home (the station's, for a trip that could not be paid): the balance may go below zero, and the ATM then refuses every withdrawal. Returns the new balance. */
+export const chargeBank=(amount:number)=>{const v=loadBalance()-amount;saveBalance(v);return v};
 let cardImage='';
 /** The traveller's debit card as pixel art (30 × 19, shown at 3×). */
 function cardArt(){
