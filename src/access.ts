@@ -21,6 +21,8 @@ export async function unlock(code:string):Promise<boolean>{
 
 /** Where the album's photos and their index.json are: the deployed game reads the encrypted public/photos/, the dev server the plain local-photos/ (vite.config.mjs), which no build ever holds. */
 export const photoBase=import.meta.env.DEV?'/local-photos/':`${import.meta.env.BASE_URL}photos/`;
+/** A video of the album (scripts/import-photos.mjs): .mp4 plain, .vid encrypted; photos are .jpg and .bin. */
+export const isVideo=(path:string)=>/\.(mp4|vid)$/.test(path);
 export async function photoUrl(path:string):Promise<string>{
   if(import.meta.env.DEV)return photoBase+path;
   if(!photoKey)throw Error('The album is locked.');
@@ -28,5 +30,5 @@ export async function photoUrl(path:string):Promise<string>{
   if(!response.ok)throw Error('Photo unavailable.');
   const encrypted=new Uint8Array(await response.arrayBuffer());
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},photoKey,encrypted.slice(12));
-  return URL.createObjectURL(new Blob([plain],{type:'image/jpeg'}));
+  return URL.createObjectURL(new Blob([plain],{type:isVideo(path)?'video/mp4':'image/jpeg'}));
 }

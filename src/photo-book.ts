@@ -1,5 +1,5 @@
 import { connectedPad } from './pad';
-import { photoBase, photoUrl } from './access';
+import { isVideo, photoBase, photoUrl } from './access';
 import { box } from './hall-scene';
 import { wrap, write } from './konbini-till';
 import { areas, onMap } from './city-maps';
@@ -32,13 +32,21 @@ const columns=4,leftRows=3,rightRows=5,perSpread=columns*(leftRows+rightRows),sh
 const slot=(i:number):Rect=>{const k=i%perSpread,onLeft=k<columns*leftRows,j=onLeft?k:k-columns*leftRows;return [(onLeft?left:right)[0]+14+(j%columns)*50,(onLeft?118:22)+Math.floor(j/columns)*52,44,34]};
 
 /** A photo shrunk by halves for a fair average, cropped to fill (`cover`) or whole, to `w` × `h` at most. */
-function shrink(image:HTMLImageElement,w:number,h:number,cover:boolean){
-  const iw=image.naturalWidth,ih=image.naturalHeight,s=cover?Math.max(w/iw,h/ih):Math.min(w/iw,h/ih),ow=cover?w:Math.max(1,Math.round(iw*s)),oh=cover?h:Math.max(1,Math.round(ih*s));
+type Still=HTMLImageElement|HTMLCanvasElement;
+const sizeOf=(image:Still)=>image instanceof HTMLImageElement?[image.naturalWidth,image.naturalHeight]:[image.width,image.height];
+function shrink(image:Still,w:number,h:number,cover:boolean){
+  const [iw,ih]=sizeOf(image),s=cover?Math.max(w/iw,h/ih):Math.min(w/iw,h/ih),ow=cover?w:Math.max(1,Math.round(iw*s)),oh=cover?h:Math.max(1,Math.round(ih*s));
   let from:CanvasImageSource=image,fw=cover?w/s:iw,fh=cover?h/s:ih,fx=(iw-fw)/2,fy=(ih-fh)/2;
   while(fw>ow*2&&fh>oh*2){const c=document.createElement('canvas');c.width=Math.ceil(fw/2);c.height=Math.ceil(fh/2);const cg=c.getContext('2d')!;cg.imageSmoothingQuality='high';cg.drawImage(from,fx,fy,fw,fh,0,0,c.width,c.height);from=c;fx=fy=0;fw=c.width;fh=c.height}
   const out=document.createElement('canvas');out.width=ow;out.height=oh;const g=out.getContext('2d')!;g.imageSmoothingQuality='high';g.drawImage(from,fx,fy,fw,fh,0,0,ow,oh);return out;
 }
-async function source(path:string){const url=await photoUrl(path);try{const image=new Image();image.src=url;await image.decode();return image}finally{if(url.startsWith('blob:'))URL.revokeObjectURL(url)}}
+/** A photo, or a video's frame a second in (a third of the way through a shorter one), drawn once into a canvas. */
+async function source(path:string):Promise<Still>{const url=await photoUrl(path);try{
+  if(!isVideo(path)){const image=new Image();image.src=url;await image.decode();return image}
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.src=url;
+  await new Promise((done,fail)=>{video.onloadeddata=done;video.onerror=fail});video.currentTime=Math.min(1,video.duration/3||0);await new Promise(done=>{video.onseeked=done});
+  const frame=document.createElement('canvas');frame.width=video.videoWidth;frame.height=video.videoHeight;frame.getContext('2d')!.drawImage(video,0,0);video.removeAttribute('src');video.load();return frame;
+}finally{if(url.startsWith('blob:'))URL.revokeObjectURL(url)}}
 /** Each photo's small and mounted prints, made once a session at the screen's resolution of the time (`sharp` screen pixels a book pixel; the photo decrypted once, then let go); null when it could not be had. The close-up is the photo itself, the last one kept. */
 type Prints={thumb:HTMLCanvasElement;print:HTMLCanvasElement;r:number};
 let sharp=4;
@@ -47,7 +55,7 @@ const printsOf=(path:string)=>{
   const known=prints.get(path);if(known!==undefined)return known==='loading'?undefined:known;
   prints.set(path,'loading');source(path).then(image=>{const r=sharp;prints.set(path,{thumb:shrink(image,TW*r,TH*r,true),print:shrink(image,PW*r,PH*r,false),r})}).catch(()=>prints.set(path,null));
 };
-let closeUp:{path:string;canvas?:HTMLImageElement|null}|null=null;
+let closeUp:{path:string;canvas?:Still|null}|null=null;
 const closeUpOf=(path:string)=>{if(closeUp?.path!==path){const mine={path} as NonNullable<typeof closeUp>;closeUp=mine;source(path).then(image=>{mine.canvas=image}).catch(()=>{mine.canvas=null})}return closeUp.canvas};
 
 /** The desk, the cloth boards and the two blank pages, shaded into the spine: drawn once. */
@@ -107,6 +115,12 @@ function scratch(id:string,cx:number,cy:number,r=6){
 }
 /** A photo, smoothed, on the pixel-art page, in book pixels. */
 function photo(g:CanvasRenderingContext2D,image:CanvasImageSource,x:number,y:number,w:number,h:number){g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(image,x,y,w,h);g.imageSmoothingEnabled=false}
+/** A video's print: a play sign in the middle, its size from the print's. */
+function playMark(g:CanvasRenderingContext2D,x:number,y:number,w:number,h:number){
+  const r=Math.max(5,Math.round(Math.min(w,h)/7)),cx=Math.round(x+w/2),cy=Math.round(y+h/2);
+  for(let k=-r;k<=r;k++){const d=Math.round(Math.sqrt(r*r-k*k));box(g,cx-d,cy+k,d*2,1,'#1c110bb0')}
+  const t=Math.round(r*.55);for(let k=-t;k<=t;k++){const n=Math.round((t-Math.abs(k))*1.6);if(n)box(g,cx-Math.round(t*.6),cy+k,n,1,'#fbf6e8')}
+}
 
 /** The album, a full-screen overlay: the contents (a print per place, blank where not yet found), a spread per place and each photo up close. From a place's camera (`start`) it opens on that page and closes from there.
  * Arrows, D-pad or stick, Enter or A to open, LB / RB or Page Up / Down for the previous or next place, Esc or B to go back; the pointer clicks prints and turns pages at their corners. */
@@ -118,6 +132,8 @@ export class PhotoBook{
   private held:boolean[]=connectedPad()?.buttons.map(b=>b.pressed)??[];private repeatAt=0;private lastDir='';
   /** The story mode's slideshow (`tour`): the page's spread with its words (its card scratching itself), then each photo up close with its own, each held long enough to read (`spell`) when `auto`, the next at once on a press. */
   private pages=allPages;private step=-1;private shown=0;private shelved=false;private scratched=false;
+  /** The video playing in the close-up, laid over the canvas where its frame is mounted; dropped as soon as the close-up no longer shows it. */
+  private clip:{path:string;video:HTMLVideoElement;url?:string}|null=null;private filming=false;
   constructor(private found:Set<string>,private start:string|null,private close:()=>void,private tour?:Tour,private auto_=true){
     this.overlay.style.cssText='position:fixed;inset:0;z-index:60;background:#3a2518;outline:none;overflow:hidden;touch-action:manipulation;user-select:none';this.overlay.tabIndex=-1;this.overlay.setAttribute('role','dialog');this.overlay.setAttribute('aria-label','Travel journal');
     this.canvas.style.cssText='position:absolute;display:block';
@@ -161,7 +177,7 @@ export class PhotoBook{
   }
   /** The words of what the slideshow shows now. */
   private words(){return this.step<0?this.tour?.text:this.tour?.photos?.[this.step]}
-  private spell(){const text=this.words();return text?3500+text.length*65:this.step<0?3500:4500}
+  private spell(){const text=this.words(),read=text?3500+text.length*65:this.step<0?3500:4500,film=this.step>=0&&this.clip?.video.duration;return film?Math.max(read,film*1000+500):read}
   /** On to the next photo (or back one), the album closing after the last. */
   private onward(by:1|-1){
     const n=this.list().length,to=this.step+by;this.shown=0;
@@ -208,9 +224,10 @@ export class PhotoBook{
     this.frame=requestAnimationFrame(this.tick);
   };
   private paint(g:CanvasRenderingContext2D){
-    this.targets=[];g.setTransform(this.k,0,0,this.k,0,0);g.imageSmoothingEnabled=false;g.drawImage(backdrop(),0,0);
+    this.targets=[];this.filming=false;g.setTransform(this.k,0,0,this.k,0,0);g.imageSmoothingEnabled=false;g.drawImage(backdrop(),0,0);
     if(this.mode==='contents')this.contents(g);else this.spread(g);
     if(this.mode==='close')this.closeUp(g);
+    if(!this.filming)this.dropClip();
     const words=this.tour&&this.words();
     if(words){const lines=wrap(g,words,W-72).slice(0,8),h=lines.length*12+10,y=H-6-h;box(g,24,y,W-48,h,'#1c110be8','#5a3f2c');lines.forEach((line,i)=>write(g,line,W/2,y+5+i*12,'#f8ead0','center'));return}
     const hint=this.tour?this.auto_?'Enter or A next · Esc or B on to the next place':'Enter or A next · ← back · Esc or B on to the next place':this.mode==='contents'?'Arrows choose · Enter or A open · Esc or B close':this.mode==='page'?'Scratch the card · ←→ photos · Enter/A up close · LB RB places · Esc/B back':'←→ photos · Esc or B back';
@@ -239,7 +256,7 @@ export class PhotoBook{
     write(g,seen?chosen.ja:'？',cx,86,ink,'center');write(g,seen?wrap(g,chosen.en,lw-24)[0]??'':'Not yet found',cx,99,faint,'center');
     for(let i=spread*perSpread;i<Math.min(this.pages.length,(spread+1)*perSpread);i++){
       const [x,y,w,h]=slot(i),page=this.pages[i],open=this.open(i),cover=this.photos[page.id]?.[0],select=()=>{this.focus=i},on=i===this.focus;
-      if(open){const ready=cover?printsOf(`${page.id}/${cover}`):null;this.mounted(g,ready===undefined?undefined:ready?.thumb??null,x,y,w,h,2,3);write(g,this.fitted(g,page.ja,w+4),x+w/2,y+h+3,on?red:ink,'center')}
+      if(open){const ready=cover?printsOf(`${page.id}/${cover}`):null;this.mounted(g,ready===undefined?undefined:ready?.thumb??null,x,y,w,h,2,3);if(cover&&isVideo(cover))playMark(g,x,y,w,h);write(g,this.fitted(g,page.ja,w+4),x+w/2,y+h+3,on?red:ink,'center')}
       else{for(let k=0;k<w;k+=4){box(g,x+k,y,2,1,rule);box(g,x+k,y+h-1,2,1,rule)}for(let k=0;k<h;k+=4){box(g,x,y+k,1,2,rule);box(g,x+w-1,y+k,1,2,rule)}write(g,'？',x+w/2,y+h/2-5,rule,'center')}
       if(on){box(g,x-3,y-3,w+6,1,red);box(g,x-3,y+h+2,w+6,1,red);box(g,x-3,y-3,1,h+6,red);box(g,x+w+2,y-3,1,h+6,red)}
       this.targets.push({rect:[x-3,y-3,w+6,h+16],act:()=>{select();this.show(i)},hover:select});
@@ -255,7 +272,7 @@ export class PhotoBook{
     const first=Math.floor(this.photo/sheet)*sheet;
     for(let i=first;i<Math.min(n,first+sheet);i++){
       const k=i-first,x=lx+14+(k%columns)*50,y=ly+74+Math.floor(k/columns)*40,ready=printsOf(`${page.id}/${list[i]}`);
-      this.mounted(g,ready===undefined?undefined:ready?.thumb??null,x,y,44,34,2,3);
+      this.mounted(g,ready===undefined?undefined:ready?.thumb??null,x,y,44,34,2,3);if(isVideo(list[i]))playMark(g,x,y,44,34);
       if(i===this.photo){box(g,x-3,y-3,50,1,red);box(g,x-3,y+36,50,1,red);box(g,x-3,y-3,1,40,red);box(g,x+46,y-3,1,40,red)}
       this.targets.push({rect:[x-3,y-3,50,40],act:()=>{if(this.photo===i)this.mode='close';else this.photo=i}});
     }
@@ -271,7 +288,7 @@ export class PhotoBook{
     // The photo, mounted on the right page.
     if(n){
       const path=`${page.id}/${list[this.photo]}`,ready=printsOf(path),image=ready?ready.print:null,w=(image?Math.round(image.width/ready!.r):PW)+10,h=(image?Math.round(image.height/ready!.r):Math.round(PW*.75))+10,x=Math.round(rx+(rw-w)/2),y=Math.round(ry+10+(rh-40-h)/2);
-      this.mounted(g,ready===undefined?undefined:image,x,y,w,h,5,6);
+      this.mounted(g,ready===undefined?undefined:image,x,y,w,h,5,6);if(isVideo(path))playMark(g,x,y,w,h);
       this.targets.push({rect:[x,y,w,h],act:()=>{this.mode='close'}});
       const cy=ry+rh-24,cx=rx+rw/2;write(g,`${this.photo+1} / ${n}`,cx,cy,faint,'center');
       if(n>1){for(const [by,ax] of [[-1,cx-38],[1,cx+34]] as const){for(let k=0;k<4;k++)box(g,by<0?ax+3-k:ax+k,cy+1+k,1,7-k*2,red);this.targets.push({rect:[ax-6,cy-4,16,18],act:()=>this.pick(this.photo+by)})}}
@@ -288,10 +305,22 @@ export class PhotoBook{
   }
   private closeUp(g:CanvasRenderingContext2D){
     g.drawImage(veiled(),8,6);this.targets=[];
-    const page=this.pages[this.page],list=this.list(),n=list.length,image=closeUpOf(`${page.id}/${list[this.photo]}`),fit=image?Math.min(FW/image.naturalWidth,FH/image.naturalHeight):0,w=(image?Math.round(image.naturalWidth*fit):Math.round(FH*4/3))+8,h=(image?Math.round(image.naturalHeight*fit):FH)+8,x=Math.round((W-w)/2),y=Math.round(7+(FH+8-h)/2);
-    this.mounted(g,image,x,y,w,h,4,0);this.targets.push({rect:[x,y,w,h],act:()=>{this.mode='page'}});
+    const page=this.pages[this.page],list=this.list(),n=list.length,path=`${page.id}/${list[this.photo]}`,image=closeUpOf(path),[iw,ih]=image?sizeOf(image):[0,0],fit=image?Math.min(FW/iw,FH/ih):0,w=(image?Math.round(iw*fit):Math.round(FH*4/3))+8,h=(image?Math.round(ih*fit):FH)+8,x=Math.round((W-w)/2),y=Math.round(7+(FH+8-h)/2);
+    this.mounted(g,image,x,y,w,h,4,0);if(image&&isVideo(path)&&!this.flip)this.film(path,x+4,y+4,w-8,h-8);this.targets.push({rect:[x,y,w,h],act:()=>{this.mode='page'}});
     write(g,`${page.ja} · ${page.en}   ${this.photo+1} / ${n}`,W/2,FH+19,'#f0d0a8','center');
     if(n>1)for(const [by,ax] of [[-1,8],[1,W-20]] as const){for(let k=0;k<6;k++)box(g,by<0?ax+5-k:ax+6+k,H/2-16+k,1,11-k*2,'#f0d0a8');this.targets.push({rect:[ax-4,H/2-24,24,32],act:()=>this.pick(this.photo+by)})}
   }
-  destroy(){keepCoats();cancelAnimationFrame(this.frame);this.watcher.disconnect();document.removeEventListener('keydown',this.keydown,true);this.overlay.remove()}
+  /** Plays a video over its mounted frame (book pixels), with its sound when it has any (muted if the browser will not play it so); looping, but once through in the slideshow. Clicks go through to the book. */
+  private film(path:string,x:number,y:number,w:number,h:number){
+    this.filming=true;
+    if(this.clip?.path!==path){
+      this.dropClip();const video=document.createElement('video'),mine={path,video} as NonNullable<typeof this.clip>;this.clip=mine;
+      video.playsInline=true;video.loop=!this.tour;video.style.cssText='position:absolute;pointer-events:none;object-fit:fill;background:#000';this.overlay.append(video);
+      photoUrl(path).then(url=>{if(this.clip!==mine){if(url.startsWith('blob:'))URL.revokeObjectURL(url);return}mine.url=url;video.src=url;video.play().catch(()=>{video.muted=true;video.play().catch(()=>{})})}).catch(()=>{});
+    }
+    const s=parseFloat(this.canvas.style.width)/W,left=parseFloat(this.canvas.style.left),top=parseFloat(this.canvas.style.top),st=this.clip!.video.style;
+    st.left=left+x*s+'px';st.top=top+y*s+'px';st.width=w*s+'px';st.height=h*s+'px';
+  }
+  private dropClip(){const clip=this.clip;if(!clip)return;this.clip=null;clip.video.pause();clip.video.removeAttribute('src');clip.video.load();clip.video.remove();if(clip.url?.startsWith('blob:'))URL.revokeObjectURL(clip.url)}
+  destroy(){this.dropClip();keepCoats();cancelAnimationFrame(this.frame);this.watcher.disconnect();document.removeEventListener('keydown',this.keydown,true);this.overlay.remove()}
 }

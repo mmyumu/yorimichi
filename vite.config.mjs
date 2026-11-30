@@ -8,7 +8,7 @@ const localPhotos={name:'local-photos',apply:'serve',configureServer(server){
   server.middlewares.use('/local-photos',async(request,response,next)=>{
     const file=resolve(root,'.'+decodeURIComponent((request.url??'/').split('?')[0]));
     if(relative(root,file).startsWith('..'))return next();
-    try{const data=await readFile(file);response.setHeader('Content-Type',file.endsWith('.json')?'application/json':'image/jpeg');response.setHeader('Cache-Control','no-store');response.end(data)}
+    try{const data=await readFile(file);response.setHeader('Content-Type',file.endsWith('.json')?'application/json':file.endsWith('.mp4')?'video/mp4':'image/jpeg');response.setHeader('Cache-Control','no-store');response.end(data)}
     catch{response.statusCode=404;response.end()}
   });
 }};
