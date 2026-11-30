@@ -293,6 +293,37 @@ const scenes:Record<string,{layout:Layout;draw:(k:Kit)=>void}>={
     for(let i=0;i<3;i++)unit(428+i*14,268);k.shade(444,304,20,3);k.ell(452,296,9,9,'#7a7e80');k.ell(452,294,8,8,'#b0b4b8');k.ell(449,291,3,2,'#e4e8e8');r(444,256,2,6,'#3a3e40');r(464,256,2,6,'#3a3e40');hut(426,290,14,18);
     for(const [x,c,t] of [[10,'#e0483a','銀座'],[440,'#34b6e0','GINZA']] as const){r(x,234,30,22,'#1a1c22');r(x+1,235,28,20,c);r(x+2,236,26,2,'#ffffff70');if(t==='GINZA')letter(k.g,x+3,243,t,'#fffef2');else k.text(x+5,240,t,'#fffef2')}
   }},
+  // Harajuku: the mouth of Takeshita-dori across from the station, its arch of balloons over the narrow street climbing away between the shops, signs hung out over the crowd, the crêpe stands' cones; the little road before it, its zebra, the pavement on the station's side.
+  takeshita:{layout:{busy:true,start:[240,304],exit:[132,292],camera:[340,200],solids:[[0,0,194,152],[286,0,194,152],[196,164,8,6],[276,164,8,6]],over:[[186,86,108,44],[194,16,14,50],[268,44,14,30],[194,76,14,40]],stands:[[182,188,12,48],[286,188,12,48]],people:[[230,120,2,'up'],[254,80,9,'down'],[214,40,5,'up'],[262,150,12,'down'],[150,200,3,'right'],[300,190,8,'left'],[420,206,6,'left'],[80,196,10,'right'],[244,214,1,'up']],
+    lit:[[0,118,194,34],[286,118,194,34],[188,96,104,36]],lamps:[[100,140,70,warm,.6],[380,140,70,warm,.6],[240,40,70,warm,.5,.4],[240,110,60,0xffd0f0,.8],[60,226,30,0xfff6d0,.9],[420,226,30,0xfff6d0,.9]]},draw:k=>{
+    const {r}=k;r(0,0,480,40,'#93b8d8');
+    // The street, climbing away, its paving; the plaza at its mouth, the road, the station's pavement.
+    r(194,0,92,180,'#bdb4a8');for(let y=4;y<176;y+=8)r(194,y,92,1,'#aaa194');for(let i=0;i<300;i++)r(194+k.int(92),k.int(176),2,1,k.int(2)?'#c8c0b4':'#b0a79a');
+    r(0,152,480,84,'#d6cec2');for(let y=158;y<236;y+=10)r(0,y,480,1,'#c6beb2');for(let x=6;x<480;x+=20)r(x,152,1,84,'#c6beb2');
+    r(0,236,480,52,'#5d6163');for(let i=0;i<400;i++)r(k.int(480),236+k.int(52),2,1,k.int(2)?'#676b6d':'#53575a');for(let x=0;x<480;x+=24)if(x<190||x>290)r(x,261,12,2,'#e6e3cc');for(let x=200;x<284;x+=10)r(x,240,6,44,'#e6e3cc');
+    k.stones(0,232,480,4,'#c4c2bc','#aeaca6');k.stones(0,288,480,4,'#c4c2bc','#aeaca6');r(0,292,480,28,'#cfc8bc');for(let x=8;x<480;x+=16)r(x,292,1,28,'#bdb6aa');
+    // The shops either side, storeys of windows, their lit fronts and awnings facing the plaza; the street's own shopfronts seen edge on, signs hung out over it.
+    const hues=['#e85aa8','#f4c430','#5ac8e8','#ff7a4a','#9a6ae8','#7ad87a'],walls=['#d8cfc4','#c4b8a8','#e6dcd0','#b8c0c4','#d4c0b8','#e8d8e0'];
+    const block=(x0:number,x1:number)=>{let x=x0;while(x<x1-8){const w=Math.min(x1-x,34+k.int(24)),top=26+k.int(24),hue=hues[k.int(6)],lit:[number,number][]=[];
+      r(x,top,w,152-top,walls[k.int(6)]);r(x,top,w,2,'#ffffff40');r(x+w-2,top,2,152-top,'#00000025');
+      for(let y=top+8;y<112;y+=13)for(let xx=x+4;xx<x+w-7;xx+=9){r(xx,y,6,8,'#5a6a74');r(xx,y,6,1,'#3a4a54');r(xx+1,y+2,1,5,'#8aa6b4');if(k.int(3))lit.push([xx,y])}
+      k.night(()=>{for(const [lx,ly] of lit)r(lx+1,ly+1,4,6,'#f4dca0')});
+      r(x+2,116,w-4,7,hue);r(x+2,116,w-4,1,'#ffffff70');for(let xx=x+3;xx<x+w-3;xx+=4)r(xx,123,2,2,hue);r(x+2,125,w-4,27,'#3a3236');r(x+4,127,w-8,23,'#f2e6cc');for(let xx=x+6;xx<x+w-8;xx+=7)r(xx,129,4,19,['#f6c8d8','#c8e8f4','#f8e8a0','#d8f0c8'][k.int(4)]);r(x+w/2-3,136,6,16,'#5a4a50');
+      x+=w}};
+    block(0,194);block(286,480);
+    for(const side of [-1,1]){const x=side<0?186:286;r(x,0,8,152,'#a89c90');for(let y=6;y<146;y+=22){r(x+(side<0?0:2),y,6,16,hues[k.int(6)]);r(x+(side<0?0:2),y,6,1,'#ffffff60')}}
+    k.above(()=>{for(const [x,y,c,t] of [[196,18,'#f4c430','クレープ'],[270,46,'#e85aa8','原宿'],[196,78,'#5ac8e8','古着']] as const){const w=12,h=[...t].length*11+4;r(x,y,w,h,'#2a2326');r(x+1,y+1,w-2,h-2,c);[...t].forEach((ch,i)=>k.text(x+1,y+3+i*11,ch,'#2a2326'))}});
+    // A crêpe stand's giant cone by its door, on the left; a pink bear on a sign, on the right.
+    k.shade(150,152,16,3);r(152,132,12,4,'#f6e0b0');for(let y=136;y<152;y++){const w=Math.max(1,Math.round((152-y)*.7));r(158-w/2,y,w,1,(y&2)?'#d8a058':'#c48a44')}k.ell(158,130,7,5,'#fff4f0');k.ell(155,127,3,3,'#e85a7a');k.ell(161,127,3,2,'#f4c430');
+    k.ell(420,100,9,9,'#f0a0c8');k.ell(413,92,3,3,'#f0a0c8');k.ell(427,92,3,3,'#f0a0c8');r(416,99,2,2,'#2a2326');r(423,99,2,2,'#2a2326');r(419,103,3,1,'#2a2326');
+    // The arch: two white posts, its board across the street with the street's name, balloons along its top in every colour.
+    for(const x of [198,278]){k.shade(x-1,170,8,2);r(x,96,5,74,'#eceae4');r(x+4,96,1,74,'#b8b4ac');r(x-1,166,7,4,'#9a968e')}
+    k.above(()=>{r(190,104,100,24,'#2a2326');r(191,105,98,22,'#fffaf4');r(191,105,98,2,hues[0]);r(191,125,98,2,hues[2]);k.text(220,111,'竹下通り','#d0306a');
+      for(let i=0;i<9;i++){const bx=194+i*11,by=98-Math.round(Math.sin(i/8*Math.PI)*8),c=hues[i%6];k.ell(bx+5,by,5,6,c);r(bx+3,by-3,2,2,'#ffffff90');r(bx+5,by+6,1,4,'#8a8680')}});
+    // The station's railings along the near pavement, the zebra's lights.
+    for(let x=0;x<480;x+=4)r(x,314,2,6,'#7a8288');r(0,312,480,2,'#9aa2a8');
+    for(const x of [186,290]){k.shade(x-1,234,6,2);k.above(()=>{r(x,198,3,36,'#3a4248');r(x-3,190,9,10,'#2a2e32');r(x-1,192,5,3,'#4a8a5a');r(x-1,196,5,3,'#8a3a32')})}
+  }},
   // Odaiba: the bay and the Rainbow Bridge crossing it away from us, white towers, its two decks and its cables, the city behind with Tokyo Tower; the houseboats, the little Statue of Liberty on her white plinth at the water's edge, the beach, the lawn, the boardwalk, the television building's silver ball.
   odaiba:{layout:{start:[60,298],exit:[18,268],camera:[220,176],solids:[[0,0,480,150],[350,104,44,60],[330,214,150,106],[100,262,28,6],[236,262,28,6],[27,248,4,4],[187,248,4,4],[322,184,98,5]],people:[[120,182,6,'up'],[132,184,1,'up'],[290,196,10,'up'],[300,260,3,'right'],[160,272,11,'left']],lit:[[0,20,480,100],[356,66,32,90],[56,110,52,14],[246,118,52,14]],lamps:[[180,98,24,0xffffff,.8],[307,110,34,0xffffff,.8],[240,90,60,cool,.6],[374,100,40,0xc8ffe8,.9],[120,276,60,warm,.7],[260,276,60,warm,.7],[84,124,40,0xff8060,.7],[274,132,40,0xff8060,.7],[40,252,30,0xfff6d0,.9],[200,252,30,0xfff6d0,.9]]},draw:k=>{
     const {r}=k;gradient(r,0,0,480,86,'#6aa0d0','#cfe2ea',8);
@@ -1045,6 +1076,8 @@ const scenes:Record<string,{layout:Layout;draw:(k:Kit)=>void}>={
 const avenues:Record<string,{layout:Avenue;draw:(k:Kit)=>void}>={
   // Kyoto Tower is seen from its street: nothing more than the camera's post on the pavement before its building.
   'kyoto-tower-road':{layout:{height:320,camera:[292,148],solids:[[0,262,480,58]]},draw:()=>{}},
+  // Sakai, the knife makers' town, seen from its street like Kyoto Tower: the camera's post on the pavement before its shops.
+  'sakai-road':{layout:{height:320,camera:[292,148],solids:[[0,262,480,58]]},draw:()=>{}},
   // Ginkaku-ji's street: across it, the souvenir shops (fans, pottery, yatsuhashi, matcha soft-serve) either side of the approach, which climbs between more of them to the temple's gate under the wooded hills,
   // the 大 of Mt Daimonji cleared on the slope above; on the right, at the stone pillar of Hachi-jinja, the lane to the shrine under its row of lanterns, its signpost on the pavement.
   'ginkaku-road':{layout:{height:320,solids:[[0,262,480,58]],way:{at:[380,140],to:'lanterns',ja:'神社',sign:'HACHI',en:'Hachi-jinja'},lit:[[0,40,480,96]],lamps:[[220,100,40,paper,.6],[260,100,40,paper,.6],[404,90,50,paper,.8],[100,124,60,warm,.5],[330,124,60,warm,.5]]},draw:k=>{

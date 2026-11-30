@@ -5,7 +5,7 @@ import { wrap, write } from './konbini-till';
 import { areas, onMap } from './city-maps';
 import { stations } from './network';
 import { busLines, stopNames } from './rail';
-import { memoryPages, roadPage, sights, type Page } from './sights';
+import { cities, memoryPages, roadPage, sights, type Page } from './sights';
 import { crispText, fitPicture } from './ticket-gate';
 import type { Tour } from './story';
 import { onErase } from './save';
@@ -13,7 +13,13 @@ import { onErase } from './save';
 /** The photos of each page by its id: public/photos/index.json, written by scripts/import-photos.mjs and, like the photos, kept out of the repository. Without it the album's pages are empty. Always revalidated: a cached index naming photos since replaced would leave every page unavailable. */
 type Shelf=Record<string,string[]>;
 let shelf:Promise<Shelf>|null=null;
-const loadShelf=()=>shelf??=fetch(`${photoBase}index.json`,{cache:'no-cache'}).then(r=>r.ok?r.json() as Promise<Shelf>:{}).catch(()=>({}));
+const loadShelf=()=>shelf??=fetch(`${photoBase}index.json`,{cache:'no-cache'}).then(r=>r.ok?r.json() as Promise<Shelf>:{} as Shelf).catch(():Shelf=>({}));
+/** How many photos a page has, once the index is in. */
+export const photoCount=(page:string)=>loadShelf().then(photos=>photos[page]?.length??0);
+/** The two cities' pages show only the photos kept so far, one for each walk there (main.ts `cityWalk`): their count by page in `localStorage['yorimichi-snaps']`. */
+const snapKey='yorimichi-snaps';
+export const readSnaps=():Record<string,number>=>{try{return JSON.parse(localStorage.getItem(snapKey)||'{}')}catch{return {}}};
+export const keepSnaps=(snaps:Record<string,number>)=>{try{localStorage.setItem(snapKey,JSON.stringify(snaps))}catch{}};
 /** Every page; an album shows those with photos (`shown`), all of them while the index is missing or empty. */
 const allPages:Page[]=[...memoryPages,roadPage];
 const shown=(photos:Shelf)=>Object.keys(photos).length?allPages.filter(page=>photos[page.id]?.length):allPages;
@@ -77,6 +83,7 @@ let veil:HTMLCanvasElement|null=null;
 const veiled=()=>{if(veil)return veil;veil=document.createElement('canvas');veil.width=464;veil.height=288;const g=veil.getContext('2d')!;g.fillStyle='#120b07';for(let y=0;y<288;y++)for(let x=y&1;x<464;x+=2)g.fillRect(x,y,1,1);g.fillStyle='#120b07a0';g.fillRect(0,0,464,288);return veil};
 /** Where a page's place is, for its scratch card: the area, the way there (on foot or its km from the nearest station, a bus), the place it is part of, or the station exit leading to it; a sight's own `clues` in place of all that. Nothing for the page from along the way. */
 function whereabouts(page:Page):string[]{
+  if(page.clues)return page.clues;
   const sight=sights.find(s=>s.id===page.id||s.parts?.some(part=>part.id===page.id));if(!sight)return [];
   const within=sight.id===page.id?[]:[`Part of ${sight.en}`,...(page.hint?[page.hint]:[])];
   if(sight.clues)return sight.id===page.id?sight.clues:[sight.clues[1],...within];
@@ -158,7 +165,7 @@ export class PhotoBook{
   private autoAt(s:number):[number,number]{const w=card[2],row=Math.floor(s/w),x=s%w;return [row%2?w-1-x:x,3+row*6]}
   private at(event:PointerEvent):[number,number]{const r=this.canvas.getBoundingClientRect();return [(event.clientX-r.left)/r.width*W,(event.clientY-r.top)/r.height*H]}
   private open=(i:number)=>this.found.has(this.pages[i].id)||this.pages[i]===roadPage;
-  private list=()=>this.open(this.page)?this.photos[this.pages[this.page].id]??[]:[];
+  private list=()=>{if(!this.open(this.page))return [];const id=this.pages[this.page].id,all=this.photos[id]??[];return cities.includes(id)&&!this.tour?all.slice(0,readSnaps()[id]??0):all};
 
   // Moving about: every change of spread turns a page (`turn`), the close-up does not.
   private turn(by:1|-1,change:()=>void){if(this.flip)return;const {width,height}=this.canvas,from=document.createElement('canvas');from.width=width;from.height=height;from.getContext('2d')!.drawImage(this.canvas,0,0);change();const to=document.createElement('canvas');to.width=width;to.height=height;this.flip={from,to,start:performance.now(),by}}

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decode, encrypt, keyFor } from './photo-crypto.mjs';
 // Each folder's album page. Pages the game does not know yet (sights.ts `memoryPages`) are imported all the same and stay out of the album until it does.
-const pages={'01 Tokyo - Asakusa':'asakusa','02 Tokyo - Shibuya':'shibuya-crossing','21.5 Tokyo - Shibuya':'shibuya-crossing','16.5 Tokyo - Harajuku':'harajuku','16.6 Tokyo - Meiji-jingu':'meiji',
+const pages={'01 Tokyo - Asakusa':'asakusa','02 Tokyo - Shibuya':'shibuya-crossing','21.5 Tokyo - Shibuya':'shibuya-crossing','16.5 Tokyo - Harajuku':'takeshita','16.6 Tokyo - Meiji-jingu':'meiji',
   '04 Kyoto - Kinkaku-ji':'kinkaku','Outside Kinkakuji':'kinkaku-road','05 Kyoto - Kenkun-jinja':'kenkun','06 Kyoto - Daitoku-ji':'daitoku','07 Kyoto - Jardin de bonsais':'daitoku','08 Kyoto - Kamo et Yasaka':'yasaka','09 Kyoto - Higashiyama et Chion-in':'higashiyama',
   '09.5 Kyoto - On the way to Heian-jingu':'heian-road','10 Kyoto - Heian-jingu':'heian','10.5 Kyoto - Streets':'heian-road','11 Kyoto - Ginkaku-ji':'ginkaku','12 Kyoto - Sanctuaire aux lanternes':'lanterns','Quest Daimonji':'daimonji',
   '13 Kyoto - Kyoto Tower':'kyoto-tower','14 Kyoto - On the way to Bamboos':'rakusai','14 Rakusai - Bambouseraie':'rakusai','Quest Bamboo':'monsieur','15 Osaka - Shinsekai':'shinsekai','15.5 Osaka - Dotonbori':'dotonbori','Sakai':'sakai',

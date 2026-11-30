@@ -13,15 +13,16 @@ export type Ground='lawn'|'gravel'|'moss'|'street';
 export type Piece=['temple',string,string]|['gate',string,string]|['pagoda',number,string,string]|['torii',string]|['pavilion',string,string]|['kyotoTower']|['tsutenkaku']|['bridge',string]|['rainbow']|['lake']|['neon',string]|['jizo']|['bamboo']|['ropeway']|['machiya'];
 export interface Sight {id:string;ja:string;en:string;at?:LonLat;walk?:string[];foot?:Record<string,number>;ground?:Ground;pieces?:Piece[];garden?:string;parts?:Page[];ropeway?:boolean;open?:boolean;street?:boolean;via?:string;trail?:string[];clues?:string[];road?:string}
 /** An album page and memory of its own: every sight has one, and `parts` adds those of a place too large for one (each with its camera, its id the place it stands in). `hint`: a line for its scratch card. */
-export interface Page {id:string;ja:string;en:string;hint?:string}
+export interface Page {id:string;ja:string;en:string;hint?:string;clues?:string[]}
 export const sights:Sight[]=[
   {id:'asakusa',ja:'浅草寺',en:'Senso-ji',at:[139.7967,35.7148],ground:'gravel',foot:{上野:2.2,秋葉原:2.7},pieces:[['pagoda',5,'#a83a2c','#4d5a5c'],['temple','#b5402f','#4d5a5c']]},
   {id:'shibuya-crossing',open:true,ja:'渋谷',en:'Shibuya',at:[139.7005,35.6595],walk:['渋谷','原宿'],ground:'street',pieces:[['neon','#34b6e0']]},
   {id:'meiji',ja:'明治神宮',en:'Meiji-jingu',at:[139.6993,35.6764],walk:['原宿','代々木'],ground:'gravel',pieces:[['temple','#6e5138','#3f6358'],['torii','#a08a68']]},
+  {id:'takeshita',open:true,ja:'原宿',en:'Harajuku',at:[139.7036,35.6716],walk:['原宿'],ground:'street',pieces:[['neon','#e85aa8']]},
   {id:'ginza',open:true,ja:'銀座',en:'Ginza',at:[139.7671,35.6717],walk:['有楽町','新橋'],ground:'street',pieces:[['neon','#e0483a']]},
   {id:'odaiba',open:true,ja:'お台場',en:'Odaiba',at:[139.7756,35.6268],walk:['台場','お台場海浜公園'],foot:{新橋:7,浜松町:6},pieces:[['lake'],['rainbow']]},
-  {id:'kinkaku',ja:'金閣寺',en:'Kinkaku-ji',at:[135.7292,35.0394],foot:{京都:8.5,円町:2.6,北大路:2.6,三条:7,祇園四条:7.5},pieces:[['pavilion','#e0b43c','#6d5a2a']]},
-  {id:'ginkaku',ja:'銀閣寺',en:'Ginkaku-ji',at:[135.7982,35.0270],ground:'moss',foot:{京都:8,三条:3.8,円町:7,北大路:4},pieces:[['pavilion','#6f6a60','#3a3a38']]},
+  {id:'kinkaku',ja:'金閣寺',en:'Kinkaku-ji',at:[135.7292,35.0394],foot:{京都:8.5,円町:2.6,北大路:2.6,三条:7,祇園四条:7.5},pieces:[['pavilion','#e0b43c','#6d5a2a']],parts:[{id:'kinkaku-road',ja:'金閣寺への道',en:'Kinkaku-ji · The way there',hint:'Kept on arriving in its street'},{id:'bowl-kinkaku',ja:'金閣寺の賽銭',en:'Kinkaku-ji · The offering',hint:'Land a coin in its bowl'}]},
+  {id:'ginkaku',ja:'銀閣寺',en:'Ginkaku-ji',at:[135.7982,35.0270],ground:'moss',foot:{京都:8,三条:3.8,円町:7,北大路:4},pieces:[['pavilion','#6f6a60','#3a3a38']],parts:[{id:'bowl-ginkaku',ja:'銀閣寺の賽銭',en:'Ginkaku-ji · The offering',hint:'Land a coin in its bowl'}]},
   {id:'daitoku',ja:'大徳寺',en:'Daitoku-ji',at:[135.7466,35.0432],ground:'gravel',foot:{京都:6.5,円町:3,北大路:1.3,三条:5,祇園四条:5.5},pieces:[['gate','#a8402f','#4d5a5c']]},
   {id:'kenkun',ja:'建勲神社',en:'Kenkun-jinja',at:[135.7500,35.0389],foot:{京都:6.5,円町:3.2,北大路:1.2},pieces:[['temple','#c2513a','#5a4a3a'],['torii','#d4502e']]},
   {id:'yasaka',ja:'八坂神社',en:'Yasaka-jinja',at:[135.7785,35.0037],walk:['祇園四条'],ground:'gravel',pieces:[['temple','#d9d2bd','#4d5a5c']]},
@@ -30,9 +31,10 @@ export const sights:Sight[]=[
   {id:'lanterns',road:'ginkaku-road',ja:'八神社',en:'Hachi-jinja',at:[135.7972,35.0281],ground:'moss',foot:{京都:8,三条:3.9,円町:7,北大路:4},pieces:[['temple','#6e5138','#4a4238'],['torii','#a7a596']]},
   {id:'kyoto-tower',street:true,ja:'京都タワー',en:'Kyoto Tower',at:[135.7595,34.9875],walk:['京都','四条'],ground:'street',pieces:[['kyotoTower']]},
   // Its `garden` is the village below it, the long way back down to Katsuragawa, where a man who once lived in Paris stops the traveller (main.ts `monsieur`).
-  {id:'rakusai',ja:'洛西竹林公園',en:'Rakusai bamboo park',at:[135.6870,34.9595],ground:'moss',foot:{桂川:2,向日町:2.5},pieces:[['bamboo'],['jizo']],garden:'rakusai-village'},
+  {id:'rakusai',ja:'洛西竹林公園',en:'Rakusai bamboo park',at:[135.6870,34.9595],ground:'moss',foot:{桂川:2,向日町:2.5},pieces:[['bamboo'],['jizo']],garden:'rakusai-village',parts:[{id:'monsieur',ja:'洛西の村',en:'Rakusai · The village below',hint:'Someone there remembers Paris'}]},
   {id:'dotonbori',open:true,ja:'道頓堀',en:'Dotonbori',at:[135.5013,34.6687],ground:'street',foot:{大阪:3.8},pieces:[['neon','#f0c030']]},
-  {id:'shinsekai',open:true,ja:'新世界',en:'Shinsekai',at:[135.5063,34.6525],ground:'street',foot:{大阪:5.5},pieces:[['tsutenkaku']]},
+  {id:'shinsekai',open:true,ja:'新世界',en:'Shinsekai',at:[135.5063,34.6525],walk:['新今宮','天王寺'],ground:'street',foot:{大阪:5.5},pieces:[['tsutenkaku']]},
+  {id:'sakai',street:true,ja:'堺',en:'Sakai',at:[135.4790,34.5820],walk:['堺市'],ground:'street',pieces:[['machiya'],['neon','#c8452e']]},
   {id:'biwako',ja:'びわ湖テラス',en:'Biwako Terrace',at:[135.9030,35.2050],foot:{志賀:3.8},pieces:[['lake'],['ropeway']],ropeway:true,garden:'biwako-horai',parts:[{id:'biwako-horai',ja:'蓬莱山',en:'Biwako Terrace · Mt Horai'},{id:'biwako-bridge',ja:'吊橋',en:'Biwako Terrace · The Sky Bridge'}]},
   {id:'otsu-shore',open:true,ja:'大津',en:'Otsu',at:[135.8675,35.0085],walk:['大津','膳所'],pieces:[['lake']]},
   {id:'toshogu',ja:'日光東照宮',en:'Nikko Toshogu',at:[139.5991,36.7580],ground:'gravel',foot:{日光:2.2},pieces:[['pagoda',5,'#a83a2c','#3f4a46'],['gate','#e0c070','#2f3a38']]},
@@ -67,6 +69,20 @@ export function walkFrom(from:string,sight:Sight){
   const start=spotOf(from);
   return best&&start&&sight.at?{...best,minutes:Math.min(best.minutes,Math.round(kmApart(start,sight.at)*1.3*12))}:best;
 }
-export const memoryPages:Page[]=sights.flatMap(sight=>[sight,...(sight.parts??[])]);
+/** Memories kept by something done rather than at a camera (main.ts `moment`): a first ride, a first purchase, a first arrival somewhere, the end of a friend's outing; `clues`, its scratch card.
+ * The two cities' pages (`cities`) are kept a photo at a time, one for each walk there (main.ts `cityWalk`). */
+export const moments:Page[]=[
+  {id:'konbini',ja:'コンビニ',en:'The konbini',clues:['Any konbini','Buy something there']},
+  {id:'shinkansen',ja:'新幹線',en:'The Shinkansen',clues:['Tokyo or Kyoto Station','Ride the bullet train']},
+  {id:'kyoto-home',ja:'十条の家',en:'Jujo · The house',clues:['Kyoto · Jujo','Out of the west exit, the lane home']},
+  {id:'nikko-way',ja:'日光への道',en:'On the way to Nikko',clues:['Nikko Station','Get off the train there']},
+  {id:'outing',ja:'ぶどう棚',en:'Tachikawa · With Namiko',clues:['Write to Namiko','A concert under the vines']},
+  {id:'higashi-nakano',ja:'東中野',en:'Higashi-Nakano · The way home',clues:['Tokyo · Higashi-Nakano','Out of the west exit, the street home']},
+  {id:'dinner',ja:'ジェニファーと',en:'Miyamaedaira · With Jennifer',clues:['Write to Jennifer','Dinner with her and Mike']},
+  {id:'kyoto-city',ja:'京都の街',en:'Kyoto · The city',clues:['Kyoto','A photo for each walk there']},
+  {id:'tokyo-city',ja:'東京の街',en:'Tokyo · The city',clues:['Tokyo','A photo for each walk there']},
+];
+export const cities=['tokyo-city','kyoto-city'];
+export const memoryPages:Page[]=[...sights.flatMap(sight=>[sight,...(sight.parts??[])]),...moments];
 /** The album's last page, not a place: photos from along the way, there from the start. */
 export const roadPage={id:'road',ja:'旅の途中',en:'Along the way'};

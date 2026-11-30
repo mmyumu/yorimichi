@@ -44,7 +44,8 @@ import { coinCount, debugMoney, drainFactor, loadWallet, machineSound, walletTot
 
 import { looks, type Figure } from './people';
 import { BusFare } from './bus-fare';
-import { PhotoBook } from './photo-book';
+import { keepSnaps, PhotoBook, photoCount, readSnaps } from './photo-book';
+import { ownedCharms } from './omamori';
 import { StampBook } from './stamp-book';
 import { avenueOf, bowlBox, bowlFoot, cameraBox, climbWay, ridgeWay, dressRoad, exitBox, layoutOf, makeScene, postsOf, viewStone, wavesOf } from './sight-scenes';
 import { chappyHeight, makeHikeSprites } from './daimonji-art';
@@ -56,7 +57,7 @@ import { monsieurLines } from './rakusai-lines';
 import { playSunset } from './sunset';
 import { tossCoins } from './coin-toss';
 import { chapters, loadMode, loadPace, savePace, speeds, storyEnd, storyIntro, type Pace } from './story';
-import { memoryPages, roadTo, scenic, sightOf, sightOfRoad, sights, walkFrom, type Sight } from './sights';
+import { cities, memoryPages, moments, roadTo, scenic, sightOf, sightOfRoad, sights, walkFrom, type Sight } from './sights';
 import { routes, exitName, inKyoto, home, kyotoHome, places, konbiniFor, isHub, hasShinkansen, platformsAt, stationAt, stationOf, stations, trackOf, tracksFor, type Hub, type Place, type Service, type Side } from './network';
 import { busFare, busLines, connectionsAt, firstLegs, linesAt, railLine, stopNames, type Connection, type RailLine } from './rail';
 // Highlight frames around the hotspots of nearby(), in scene pixels (art × 2), shown while the player is in range.
@@ -288,7 +289,7 @@ class Journey extends Phaser.Scene {
   private story=loadMode()==='story';
   private chapter=loadSave().story??0;
   /** A ticket bought for the ride ahead; whether the chapter has just begun (its time of day still to set); when the director looks again; the last thing it walked to and how often, to cut short a walk that never gets there. */
-  private storyTicket=false;private storyFresh=true;private storyIdle=0;private pace=loadPace();private storyHeld=true;private storyTry:[string,number]=['',0];
+  private storyTicket=false;private storyFresh=true;private storyIdle=0;private pace=loadPace();private storyHeld=true;private storyTry:[string,number]=['',0];private storyStuck=0;
   constructor(){super('Journey')}
   create(){
     makeArt(this);vivid(this);startClock(loadSave().clock);this.fedAt=minutes();
@@ -340,7 +341,7 @@ class Journey extends Phaser.Scene {
     this.music?.stop();this.music=null;for(const t of this.outingTimers)t.remove();this.outingTimers=[];this.friends=null;this.robot=null;this.waiter=null;this.band=[];this.audience=[];this.outingProps=[];this.friendsAt='';
     if(this.outing&&!((this.outing.who==='namiko'?place==='shabu'||place==='vineyard':place==='yakiniku')||place==='town'&&this.outing.step==='wait'))this.outing=null;
     this.guide=null;this.hikers=[];this.elder=null;this.monsieur=null;if(this.hike&&!this.hikePlace(place)&&place!=='lanterns')this.hike=null;
-    this.place=place;this.boardAt='';this.stayed=-1;this.overhead=[];this.commuters=[];this.spots.clear();this.playerSpot=this.hallSpot='';this.bump=1;this.stun=0;this.path=[];this.solids=[];this.direction={x:0,y:0};
+    this.place=place;this.arrived(place);this.boardAt='';this.stayed=-1;this.overhead=[];this.commuters=[];this.spots.clear();this.playerSpot=this.hallSpot='';this.bump=1;this.stun=0;this.path=[];this.solids=[];this.direction={x:0,y:0};
     // The stations sit lower under the top band, leaving the back wall room for the station's name.
     if(scenic(place))makeScene(this,place);
     makeOutingSprites(this);makeDinnerSprites(this);makeHikeSprites(this);makeElderSprites(this);makeMonsieurSprites(this);if(place==='yakiniku')makeYakiniku(this);if(place==='shabu')makeShabu(this);if(place==='vineyard')makeVineyard(this);
@@ -674,7 +675,7 @@ class Journey extends Phaser.Scene {
   /** Through the konbini's door (the street's, or the NewDays in a concourse), before its shelves in first person; the scene waits under it. */
   private konbini(chain:Chain){
     this.stopNavigation();this.direction={x:0,y:0};this.modal=this.add.container(0,0).setDepth(20);
-    this.shopView=new Shop(chain,this.wallet,()=>this.refreshPurse(),this.stash,()=>{this.shopView=null;this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys()});
+    this.shopView=new Shop(chain,this.wallet,()=>this.refreshPurse(),goods=>{this.stash(goods);if(goods.length)this.moment('konbini')},()=>{this.shopView=null;this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys()});
   }
   /** What was bought goes into the bag. */
   private stash=(goods:Item[])=>{this.groceries.push(...goods.map(([ja,en]):[string,string]=>[ja,en]));this.keep()};
@@ -682,7 +683,7 @@ class Journey extends Phaser.Scene {
   private offering(){
     const sight=sightOf(this.place)!;this.stopNavigation();this.direction={x:0,y:0};this.modal=this.add.container(0,0).setDepth(20).setData('pause',true);
     const hall=sight.pieces?.find(piece=>piece[0]==='temple'||piece[0]==='gate'||piece[0]==='pavilion') as [string,string,string]|undefined;
-    tossCoins(sight.id,[sight.ja,sight.en],sight.id==='kinkaku'?'pond':sight.ground==='moss'?'moss':'gravel',hall?[hall[1],hall[2]]:['#b5402f','#4d5a5c'],this.wallet,()=>this.refreshPurse(),value=>bless(this.needs,minutes(),value),()=>blessedFor(this.needs,minutes()),()=>{this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();this.keep()});
+    tossCoins(sight.id,[sight.ja,sight.en],sight.id==='kinkaku'?'pond':sight.ground==='moss'?'moss':'gravel',hall?[hall[1],hall[2]]:['#b5402f','#4d5a5c'],this.wallet,()=>this.refreshPurse(),value=>bless(this.needs,minutes(),value),()=>blessedFor(this.needs,minutes()),()=>{this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();if(ownedCharms().includes(sight.id))this.moment(`bowl-${sight.id}`);this.keep()});
   }
   /** Before a street vending machine, in first person; the scene waits under it. */
   private vending(vendor:VendorId){
@@ -1148,6 +1149,7 @@ class Journey extends Phaser.Scene {
     addMinutes(train.line.service==='shinkansen'?shinkansenMinutes(train.line,from,to):localMinutes(from,to,train.run.ahead.indexOf(to)+1));
     // A ride costs nothing in hunger and thirst (a reward for taking the train); in the seat booked, on the train booked, it puts some back.
     this.fedAt=minutes();if(train.seated)feed(this.needs,{hunger:rested,thirst:rested});
+    if(train.line.service==='shinkansen')this.moment('shinkansen');
   }
   /** Once off a ride in the reserved seat, a word about it in the corner. */
   private restedNote(seat:string){
@@ -1315,6 +1317,27 @@ class Journey extends Phaser.Scene {
   private storyToggle(){if(!this.story)return;this.storyHeld=!this.storyHeld;if(!this.storyHeld)this.storyIdle=this.storyAfter(200);this.refreshHud()}
   private storyPace(change:Partial<Pace>){if(!this.story)return;Object.assign(this.pace,change);savePace(this.pace);this.storySpeed();this.refreshHud()}
   private album(){if(!this.modal)this.photoBook(null)}
+  /** A memory kept by something done (sights.ts `moments`, the offerings, the arrivals): into the album, a word in the corner. Not in the story, whose chapters keep them in their turn. */
+  private moment(page:string){
+    if(this.story||this.collected.has(page)||!memoryPages.some(p=>p.id===page))return;
+    this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]));this.memoryNote(`New memory in the journal: ${memoryPages.find(p=>p.id===page)!.en}`);
+  }
+  /** The memories kept on arriving somewhere: the lanes home, Kinkaku-ji's street, Nikko. */
+  private arrived(place:Place){
+    const page=place==='kyoto-lane'?'kyoto-home':place==='home-street'?'higashi-nakano':place===roadTo('kinkaku')?'kinkaku-road':place==='nikko'||place==='town'&&this.outside?.from==='nikko'?'nikko-way':'';
+    // Once the place (and its top band) is built.
+    if(page&&!this.story&&!this.collected.has(page))this.time.delayedCall(500,()=>this.moment(page));
+  }
+  /** Each walk about Tokyo or Kyoto keeps one more of that city's photos (the album shows them as kept, sights.ts `cities`). */
+  private cityWalk(){
+    if(this.story)return;const hub=this.nearestStation(),page=inKyoto(hub)?'kyoto-city':fareBetween(stations[hub].ja,'東京')!==null?'tokyo-city':'';if(!page)return;
+    photoCount(page).then(total=>{const snaps=readSnaps(),had=snaps[page]??0;if(had>=total)return;snaps[page]=had+1;keepSnaps(snaps);
+      if(!this.collected.has(page)){this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]))}
+      this.memoryNote(`New photo in the journal: ${memoryPages.find(p=>p.id===page)!.en} (${had+1} / ${total})`)});
+  }
+  private memoryNote(text:string){
+    const note=this.label(886,520,text,12,'#253634',this.hud).setOrigin(1,.5).setPadding(8,5,8,5).setBackgroundColor('#fbf1d8f0').setWordWrapWidth(320);this.time.delayedCall(5000,()=>note.destroy());
+  }
   /** The story mode's director, each time the traveller stands idle: one step towards the chapter's memory, through the places as a player would go (a hotspot walked to and used, `storyUse`),
    * the machines, gates and fare boxes passed without their screens (`storyAct`), the trains ridden as a card (`storyRide`); there, the album's slideshow (`storyMemory`), then the next chapter. */
   private storyNext(){
@@ -1324,15 +1347,20 @@ class Journey extends Phaser.Scene {
     if(this.storyFresh){this.storyFresh=false;if(this.storyMorning(chapter.time))return}
     if(chapter.page==='road'){this.storyMemory('road');return}
     const goal=this.storyGoal(chapter.page),{sight}=goal;
-    if(this.place===goal.place){this.storyUse(goal.spot);return}
-    // Within the sight: in from its street, into its garden by the signpost, or back out.
-    // A sight up a lane from another's street (Hachi-jinja, from Ginkaku-ji's): its signpost.
-    if(sight.road===this.place){this.storyUse('way');return}
-    if(sightOfRoad(this.place)===sight){this.storyUse('entrance');return}
-    if(this.place==='lanterns'&&goal.place==='daimonji'){this.storyUse('path');return}
-    if(sightOf(this.place)===sight&&sight.pieces){this.storyUse(this.place===sight.id&&goal.place===sight.garden?'way':'return');return}
-    // In the street of its station: on foot, or by bus.
-    if(this.place==='town'&&this.townId()===goal.hub&&sight.pieces){if(sight.walk?.includes(stations[goal.hub].ja))this.walkTo(sight.id);else this.storyUse('bus');return}
+    // There (a memory with no place, at once): its hotspot, or the memory itself.
+    if(!goal.place||this.place===goal.place&&(goal.place!=='town'||this.townId()===goal.hub)){if(goal.spot)this.storyUse(goal.spot);else this.storyMemory(chapter.page);return}
+    if(sight){
+      // Within the sight: in from its street, into its garden by the signpost, or back out.
+      // A sight up a lane from another's street (Hachi-jinja, from Ginkaku-ji's): its signpost.
+      if(sight.road===this.place){this.storyUse('way');return}
+      if(sightOfRoad(this.place)===sight){this.storyUse('entrance');return}
+      if(this.place==='lanterns'&&goal.place==='daimonji'){this.storyUse('path');return}
+      if(sightOf(this.place)===sight&&sight.pieces){this.storyUse(this.place===sight.id&&goal.place===sight.garden?'way':'return');return}
+      // In the street of its station: on foot, or by bus.
+      if(this.place==='town'&&this.townId()===goal.hub&&sight.pieces){if(sight.walk?.includes(stations[goal.hub].ja))this.walkTo(sight.id);else this.storyUse('bus');return}
+    }
+    // The lanes home, from their station's street.
+    else if(this.place==='town'&&this.townId()===goal.hub){this.storyUse('lane');return}
     // Anywhere else off the trains, back to a station.
     if(this.place==='corridor'||this.place==='platform'){this.loadPlace(this.gateway?.hub??this.nearestStation());return}
     if(!isHub(this.place)){this.storyUse(sightOfRoad(this.place)?'walkBack':this.place==='kyoto-upstairs'?'downstairs':'return');return}
@@ -1347,9 +1375,17 @@ class Journey extends Phaser.Scene {
   /** Where a page's memory is kept: the place and its camera, and the station to reach it from, by its exit `side` (the one nearest it: a short walk, else the bus stop with the fewest km on foot). */
   /** The album page the camera here keeps: the place, or the sight itself where it is only seen from its street. */
   private pageHere(){const road=sightOfRoad(this.place);return road?.street?road.id:this.place}
-  private storyGoal(page:string):{sight:Sight;place:Place;spot:string;hub:Hub;side:Side}{
+  private storyGoal(page:string):{sight?:Sight;place:Place|'';spot:string;hub:Hub;side:Side}{
     // Mt Daimonji is reached up the path from Hachi-jinja, with Chappy.
     if(page==='daimonji'||page==='daimonji-sunset')return {...this.storyGoal('lanterns'),place:'daimonji' as Place,spot:page==='daimonji'?'photo':'view'};
+    // The memories kept by something done: where the story keeps them (none: at once, where the traveller stands).
+    if(moments.some(moment=>moment.id===page)){
+      const at:Record<string,[Hub,Place]>={shinkansen:['kyoto','kyoto'],'kyoto-home':[kyotoHome.hub,'kyoto-lane'],'higashi-nakano':[home.hub,'home-street'],'nikko-way':['nikko' as Hub,'nikko' as Place],outing:[meetAt as Hub,'town'],dinner:[dinner.meetAt as Hub,'town']};
+      const [hub,place]=at[page]??[this.nearestStation(),''];return {place,spot:'',hub,side:'west'};
+    }
+    // Before the sight itself: its street on arriving, its offering bowl, the village below it.
+    const owner=sights.find(sight=>sight.parts?.some(part=>part.id===page));
+    if(owner&&(page===roadTo(owner.id)||page.startsWith('bowl-')||page==='monsieur')){const goal=this.storyGoal(owner.id);return {...goal,place:(page===roadTo(owner.id)?page:page==='monsieur'?owner.garden:owner.id) as Place,spot:page.startsWith('bowl-')?'bowl':''}}
     const sight=sights.find(sight=>sight.id===page||sight.parts?.some(part=>part.id===page))!;
     if(!sight.pieces){const hub=stationOf(page as Place),side=Object.entries(stations[hub].maps??{}).find(([,to])=>to===page)![0] as Side;return {sight,place:page as Place,spot:'photo',hub,side}}
     const ends=[...(sight.walk??[]).map((ja):[string,number]=>[ja,10]),...Object.entries(sight.foot??{}).map(([ja,km]):[string,number]=>[ja,km*12])].sort((a,b)=>a[1]-b[1]);
@@ -1376,7 +1412,8 @@ class Journey extends Phaser.Scene {
     if((spot==='local'||spot==='shinkansen')&&chapter&&chapter.page!=='road'){this.storyRide(this.storyGoal(chapter.page).hub);return true}
     if(spot==='photo'||spot==='photo2'){this.storyMemory(spot==='photo2'?layoutOf(this.place)!.second!.page:this.pageHere());return true}
     if(spot==='walkBack'){const sight=sightOfRoad(this.place)!,station=stations[this.townId()];this.walking(`${station.en} Station`,sight.walk?.includes(station.ja)?10:walkFrom(station.ja,sight)?.minutes??60,()=>this.toStation(this.townId()));return true}
-    if(spot==='bus'&&this.place==='town'&&chapter){this.busTo(this.storyGoal(chapter.page).sight);return true}
+    if(spot==='bus'&&this.place==='town'&&chapter){this.busTo(this.storyGoal(chapter.page).sight!);return true}
+    if(spot==='bowl'&&chapter?.page.startsWith('bowl-')){this.storyMemory(chapter.page);return true}
     // Up Mt Daimonji behind Chappy and Louis, a card; at the fire bed, the sunset; down again with them.
     if(spot==='path'&&this.place==='lanterns'&&chapter?.page.startsWith('daimonji')){this.hike={step:'top',caramel:0};this.walking('Mt Daimonji',45,()=>this.loadPlace('daimonji'),'With Chappy and Louis, up through the woods');return true}
     if(spot==='view'&&this.place==='daimonji'){this.sunset();return true}
@@ -1412,6 +1449,7 @@ class Journey extends Phaser.Scene {
   /** The memory kept and its page shown as a slideshow, the chapter's words under the photos; then on to the next chapter. */
   private storyMemory(page:string){
     if(page!=='road'){this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]))}
+    if(cities.includes(page))keepSnaps({...readSnaps(),[page]:999});
     const chapter=chapters[this.chapter];this.stopNavigation();this.direction={x:0,y:0};this.facing='up';this.sprite.setTexture('traveller-up-0');this.modal=this.add.container(0,0).setDepth(20);
     new PhotoBook(this.collected,page,()=>{this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();if(chapter?.page===page){this.chapter++;this.storyFresh=true}this.storyIdle=this.storyAfter(600);this.keep()},chapter?.page===page?chapter:{},this.pace.auto);
   }
@@ -1419,7 +1457,7 @@ class Journey extends Phaser.Scene {
   private storySpeed(){const k=this.story?this.pace.speed:1;this.time.timeScale=k;this.tweens.timeScale=k}
   private storyAfter(ms:number){return this.time.now+ms/(this.story?this.pace.speed:1)}
   /** The last page seen: the traveller is the player's again, for this session (a reload plays the ending again). */
-  private storyOver(){this.story=false;this.storySpeed();for(const page of memoryPages)this.collected.add(page.id);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]));this.dialog(storyEnd.title,storyEnd.text,[['Look through the album',()=>{this.modal?.destroy(true);this.modal=null;this.photoBook(null)}]])}
+  private storyOver(){this.story=false;this.storySpeed();for(const page of memoryPages)this.collected.add(page.id);keepSnaps(Object.fromEntries(cities.map(page=>[page,999])));localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]));this.dialog(storyEnd.title,storyEnd.text,[['Look through the album',()=>{this.modal?.destroy(true);this.modal=null;this.photoBook(null)}]])}
   /** The stamp book over the paused scene: at a station's stand (`hub`), to stamp it, or from the menu, to look through it. */
   private stampBook(hub:Hub|null){
     this.stopNavigation();this.direction={x:0,y:0};this.modal=this.add.container(0,0).setDepth(20);
@@ -1474,7 +1512,7 @@ class Journey extends Phaser.Scene {
       const steps=this.time.addEvent({delay:120,loop:true,callback:()=>{frame++;walker.setTexture(`traveller-right-${frame%3}`);if(picture!=='rest')for(const dash of dashes)dash.x=(dash.x-(picture?90:30)+1080)%1080-60}});
       const counter=this.tweens.addCounter({from:start,to:start+length,duration:spell,onUpdate:tween=>{if(clock.active)clock.setText(`${hhmm(start)} → ${hhmm(tween.getValue()??start)}`)}});c.once('destroy',()=>{counter.remove();steps.remove()});
       camera.fadeFrom(300,0,0,0,true);
-      this.time.delayedCall(Math.max(spell,400*this.time.timeScale),()=>{fade(()=>{const from=minutes();addMinutes(length);if(picture!=='rest')spend(this.needs,length*3*this.burden*blessing(this.needs,from));c.destroy(true);this.modal=null;arrive();camera.fadeIn(400)})});
+      this.time.delayedCall(Math.max(spell,400*this.time.timeScale),()=>{fade(()=>{const from=minutes();addMinutes(length);if(picture!=='rest')spend(this.needs,length*3*this.burden*blessing(this.needs,from));c.destroy(true);this.modal=null;arrive();if(how==='On foot'&&!picture)this.cityWalk();camera.fadeIn(400)})});
     });
   }
   /** The stop with no bus running: its timetable on the pole, a sheet for each line, beside the ways that remain. */
@@ -2037,7 +2075,7 @@ class Journey extends Phaser.Scene {
   /** Jenn and Mike's goodbye at the table: dinner is on them, and they all walk back to the station; `won`: the game's outcome for the traveller, null if none was played out. */
   private dinnerGoodbye(won:boolean|null){
     this.talk('jennifer',dinnerGoodbye.jennifer(minuteOfDay()>=22*60),[],()=>this.talk('mike',dinnerGoodbye.mike,[],()=>{
-      this.phone.jennifer={state:'done'};this.note.jennifer=won===null?dinnerPhone.afterDinner:dinnerPhone.afterGame(won);this.due.jennifer=this.time.now+40000;this.outing=null;this.sprite.setCrop();
+      this.phone.jennifer={state:'done'};this.moment('dinner');this.note.jennifer=won===null?dinnerPhone.afterDinner:dinnerPhone.afterGame(won);this.due.jennifer=this.time.now+40000;this.outing=null;this.sprite.setCrop();
       this.walking('Miyamaedaira Station',3,()=>{this.outside={from:dinner.meetAt as Hub,side:'west'};this.loadPlace('town',{x:480,y:340})});
     }));
   }
@@ -2089,7 +2127,7 @@ class Journey extends Phaser.Scene {
       if(beat%2){const from=this.band[beat%3],note=this.add.image(from.x+Phaser.Math.Between(-12,12),from.y-56,'note').setScale(2);this.world.add(note);this.tweens.add({targets:note,y:note.y-70,x:note.x+Phaser.Math.Between(-30,30),alpha:0,duration:2400,onComplete:()=>note.destroy()})}}});
     this.outingTimers.push(ticks);
     this.outingTimers.push(this.time.delayedCall(concertLength*1000,()=>{
-      ticks.remove();for(const t of sway)t.remove();this.band.forEach((image,k)=>image.setTexture(`musician-${k}-0`));this.music=null;this.friends?.other.dance(false);
+      ticks.remove();for(const t of sway)t.remove();this.band.forEach((image,k)=>image.setTexture(`musician-${k}-0`));this.music=null;this.friends?.other.dance(false);this.moment('outing');
       if(!withFriends||!this.friends)return;
       const {lead:namiko,other:lilly}=this.friends;
       this.talk('namiko',vineyard.namikoAfter(minuteOfDay()>=18*60),[],()=>this.talk('lilly',vineyard.lillyAfter,[],()=>{
@@ -2107,12 +2145,12 @@ class Journey extends Phaser.Scene {
   /** Where the traveller is from: France, and he steps back with an "Oh!", then speaks French, the Paris of forty years ago; met again, a greeting. */
   private meetMonsieurTalk(){
     const m=this.monsieur!.man,face=()=>m.turn(Math.abs(this.player.x-m.x)>Math.abs(this.player.y-m.y)?this.player.x<m.x?'left':'right':this.player.y<m.y?'up':'down'),done=()=>m.turn('down');face();
-    if(monsieurMet()){this.talk('monsieur',monsieurLines.again,[],()=>this.talk('monsieur',monsieurLines.againBye,[],done));return}
+    if(monsieurMet()){this.talk('monsieur',monsieurLines.again,[],()=>this.talk('monsieur',monsieurLines.againBye,[],()=>{done();this.moment('monsieur')}));return}
     const shock=()=>{
       // A step back, away from the traveller, and an "Oh!" over his head.
       const dx=m.x-this.player.x,dy=m.y-this.player.y,d=Math.hypot(dx,dy)||1,oh=this.label(m.x,m.y-78,'!',22,'#fff0d4').setOrigin(.5).setPadding(6,2,6,2).setBackgroundColor('#263d39e0');
       this.tweens.add({targets:m.image,x:m.x+dx/d*14,y:m.y+Math.max(-4,Math.min(10,dy/d*10)),duration:160,ease:'Quad.easeOut',onComplete:()=>this.monsieurSpot()});this.tweens.add({targets:oh,y:oh.y-10,alpha:0,delay:900,duration:400,onComplete:()=>oh.destroy()});
-      this.outingTimers.push(this.time.delayedCall(450,()=>{meetMonsieur();this.talk('monsieur',monsieurLines.shock,[[monsieurLines.praise,()=>this.talk('monsieur',[monsieurLines.thanks,...monsieurLines.bye],[],done)]])}));
+      this.outingTimers.push(this.time.delayedCall(450,()=>{meetMonsieur();this.talk('monsieur',monsieurLines.shock,[[monsieurLines.praise,()=>this.talk('monsieur',[monsieurLines.thanks,...monsieurLines.bye],[],()=>{done();this.moment('monsieur')})]])}));
     };
     this.talk('monsieur',monsieurLines.hello,[[monsieurLines.france,shock],[monsieurLines.later,()=>this.talk('monsieur',monsieurLines.shy,[],done)]]);
   }
@@ -2534,8 +2572,10 @@ class Journey extends Phaser.Scene {
 
     // On the mountain's paths the walk slows: climbing (up the screen on the path, anywhere on the ridge) far more than coming down.
     const slope=this.place==='daimonji-trail'?y<0?.5:.8:this.place==='daimonji-ridge'?x>0?.7:.85:this.place==='nakao'||this.place==='daimonji'?.85:1;
-    const nx=this.player.x+x/length*speed*slope,ny=this.player.y+y/length*speed*slope;
+    const nx=this.player.x+x/length*speed*slope,ny=this.player.y+y/length*speed*slope,ox=this.player.x,oy=this.player.y;
     if(this.canWalk(nx,this.player.y))this.player.x=nx;if(this.canWalk(this.player.x,ny))this.player.y=ny;
+    // The story's walk stuck against something: given up, so that the director tries again (and uses the hotspot from there after a few tries).
+    if(this.story&&this.path.length&&ox===this.player.x&&oy===this.player.y){this.storyStuck+=delta;if(this.storyStuck>1500){this.storyStuck=0;this.stopNavigation()}}else this.storyStuck=0;
     const was=this.moving;this.moving=!!(x||y);if(this.moving)this.stayed=-1;this.walk+=delta;if(this.moving?this.time.now-this.kept>1000:was)this.keep();
     if(this.moving)this.facing=Math.abs(x)>Math.abs(y)?(x<0?'left':'right'):(y<0?'up':'down');
     // Standing, the traveller blinks every few seconds (not seen from behind).
