@@ -5,11 +5,13 @@ import { loadLook, paintTraveller, parts, saveLook, unused, type Look } from './
 import { connectedPad } from './pad';
 import { eraseSlot, hasSave, useSlot } from './save';
 import { saveMode, type Mode } from './story';
+import { PhotoBook } from './photo-book';
+import { memoryPages } from './sights';
 import { crispText, fitPicture } from './ticket-gate';
 
 // The title screen, one 320 × 200 picture scaled up whole: Fuji at dusk over a town, a train crossing the viaduct. Over it, in turn, the journal check (a code from the printed travel journal, as old games asked for a word from their manual),
 // the main menu (continue either kept journey, new journey) and, for a new journey, the traveller's looks (look.ts), painted as they will walk, then the way to play (`Mode`, story.ts): exploring freely, or the story playing itself,
-// each with its own journey kept (save.ts, `useSlot`): starting one anew asks before erasing that one, never the other.
+// each with its own journey kept (save.ts, `useSlot`): starting one anew asks before erasing that one, never the other. The menu's album opens the journal alone, every page and photo in it, without the game (`album`): nothing is played or kept.
 const W=320,H=200,ink='#3a2a20',paper='#efe3c2',edge='#5a3f2c',red='#c0463a';
 const bayer=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
 const journalReferences=[
@@ -105,9 +107,10 @@ export function showTitle(start:()=>void){
   };
   const drawMenu=()=>{
     titles(30);
-    const kept:[Mode,string][]=[['explore','つづき · EXPLORATION'],['story','つづき · STORY']],list:[string,()=>void][]=[...kept.filter(([mode])=>hasSave(mode)).map(([mode,label]):[string,()=>void]=>[label,()=>{useSlot(mode);finish()}]),['はじめから · NEW JOURNEY',()=>go('look',parts.length+3)]];
-    panel([74,96,172,list.length*22+14]);
-    items=list.map(([label,act],i)=>({rect:[86,104+i*22,148,16] as Rect,row:i,act}));
+    const kept:[Mode,string][]=[['explore','つづき · EXPLORATION'],['story','つづき · STORY']],list:[string,()=>void][]=[...kept.filter(([mode])=>hasSave(mode)).map(([mode,label]):[string,()=>void]=>[label,()=>{useSlot(mode);finish()}]),['はじめから · NEW JOURNEY',()=>go('look',parts.length+3)],['アルバム · ALBUM',album]];
+    // Four rows (both journeys kept) are set closer, clear of the hint at the foot.
+    const step=list.length>3?19:22,top=list.length>3?90:96;panel([74,top,172,list.length*step+14]);
+    items=list.map(([label,act],i)=>({rect:[86,top+8+i*step,148,16] as Rect,row:i,act}));
     items.forEach((item,i)=>{const [x,y,w]=item.rect;if(chosen(i))triangle(x-8,y+5,1,red);write(g,list[i][0],x+w/2,y+3,chosen(i)?red:ink,'center');if(chosen(i))box(g,x+10,y+14,w-20,1,red)});
     box(g,0,H-17,W,17,'#0b0a16c0');write(g,'↑↓ choose · Enter or A',W/2,H-14,'#f0d0a8','center');
   };
@@ -180,6 +183,11 @@ export function showTitle(start:()=>void){
     field.value='';checking=false;status='';go('menu',0);
   }
   function begin(mode:Mode){useSlot(mode);eraseSlot();saveLook(look);saveMode(mode);finish()}
+  /** The album mode: the journal over the title, everything in it open; closing it comes back to the menu. */
+  function album(){
+    cancelAnimationFrame(frame);document.removeEventListener('keydown',key,true);
+    new PhotoBook(new Set(memoryPages.map(page=>page.id)),null,()=>{document.addEventListener('keydown',key,true);held=connectedPad()?.buttons.map(b=>b.pressed)??[];overlay.focus();frame=requestAnimationFrame(draw)},undefined,true,5,true);
+  }
   function finish(){if(over)return;over=true;cancelAnimationFrame(frame);watcher.disconnect();document.removeEventListener('keydown',key,true);overlay.remove();start()}
 
   // Moving the choice: ↑ ↓ between rows (to the item of that row nearest the one chosen), ← → turn a value or move along a row.

@@ -6,7 +6,7 @@ import { areas, onMap } from './city-maps';
 import { stations } from './network';
 import { cities, memoryPages, roadPage, sights, type Page } from './sights';
 import { crispText, fitPicture } from './ticket-gate';
-import type { Tour } from './story';
+import { chapters, type Tour } from './story';
 import { onErase } from './save';
 
 /** The photos of each page by its id: public/photos/index.json, written by scripts/import-photos.mjs and, like the photos, kept out of the repository. Without it the album's pages are empty. Always revalidated: a cached index naming photos since replaced would leave every page unavailable. */
@@ -22,6 +22,12 @@ export const keepSnaps=(snaps:Record<string,number>)=>{try{localStorage.setItem(
 /** Every page; an album shows those with photos (`shown`), all of them while the index is missing or empty. */
 const allPages:Page[]=[...memoryPages,roadPage];
 const shown=(photos:Shelf)=>Object.keys(photos).length?allPages.filter(page=>photos[page.id]?.length):allPages;
+/** The order the pages go in, chosen on the contents (X, or its button) and kept in the browser (save.ts `shared`): `trip`, the order of the trip (story.ts `chapters`; a page the story leaves out just before the road's, the last), or `places`, sights.ts's, region by region, the moments after. */
+type Order='trip'|'places';
+const orderKey='yorimichi-album-order';
+let order:Order=(()=>{try{return localStorage.getItem(orderKey)==='places'?'places':'trip'}catch{return 'trip'}})();
+const rank=(id:string)=>{const i=chapters.findIndex(c=>c.page===id);return i>=0?i:chapters.length-1.5};
+const ordered=(pages:Page[])=>order==='places'?pages:[...pages].sort((a,b)=>rank(a.id)-rank(b.id));
 
 // The album as the pause menu is drawn (pause-menu.ts): one 480 × 320 picture, scaled up whole. An open book on a desk: the contents spread (a mounted print per place, blank where not yet found), then a spread per place,
 // its name, stamp and contact sheet on the left, the photo itself mounted on the right, and a close-up larger still. Only the book is pixel art: the canvas has the screen's own resolution, the book is drawn in its 480 × 320 pixels scaled up unsmoothed (`k`), the photos smooth over it.
@@ -140,11 +146,11 @@ export class PhotoBook{
   private flip:{from:HTMLCanvasElement;to:HTMLCanvasElement;start:number;by:1|-1}|null=null;
   private held:boolean[]=connectedPad()?.buttons.map(b=>b.pressed)??[];private repeatAt=0;private lastDir='';
   /** The story mode's slideshow (`tour`): the page's spread with its words (its card scratching itself), then each photo up close with its own, each held long enough to read (`spell`) when `auto`, the next at once on a press. */
-  private pages=allPages;private step=-1;private shown=0;private shelved=false;private scratched=false;
+  private pages=ordered(allPages);private step=-1;private shown=0;private shelved=false;private scratched=false;
   /** The video playing in the close-up, laid over the canvas where its frame is mounted; dropped as soon as the close-up no longer shows it. */
   private clip:{path:string;video:HTMLVideoElement;url?:string}|null=null;private filming=false;
-  constructor(private found:Set<string>,private start:string|null,private close:()=>void,private tour?:Tour,private auto_=true,private hold=5){
-    this.overlay.style.cssText='position:fixed;inset:0;z-index:60;background:#3a2518;outline:none;overflow:hidden;touch-action:manipulation;user-select:none';this.overlay.tabIndex=-1;this.overlay.setAttribute('role','dialog');this.overlay.setAttribute('aria-label','Travel journal');
+  constructor(private found:Set<string>,private start:string|null,private close:()=>void,private tour?:Tour,private auto_=true,private hold=5,private whole=false){
+    this.overlay.style.cssText=`position:fixed;inset:0;z-index:${whole?400:60};background:#3a2518;outline:none;overflow:hidden;touch-action:manipulation;user-select:none`;this.overlay.tabIndex=-1;this.overlay.setAttribute('role','dialog');this.overlay.setAttribute('aria-label','Travel journal');
     this.canvas.style.cssText='position:absolute;display:block';
     this.overlay.append(this.canvas);document.body.append(this.overlay);this.overlay.focus();
     this.watcher=new ResizeObserver(()=>this.fit());this.watcher.observe(this.overlay);this.fit();
@@ -152,22 +158,26 @@ export class PhotoBook{
     document.addEventListener('keydown',this.keydown,true);
     // Scratching: a press on the coat and a drag, finger or mouse.
     this.canvas.style.touchAction='none';
-    const onCoat=(x:number,y:number)=>this.mode==='page'&&!this.flip&&inside(card,x,y)&&!!coatOf(this.pages[this.page].id);
+    const onCoat=(x:number,y:number)=>this.mode==='page'&&!this.flip&&inside(card,x,y)&&!!this.coat(this.pages[this.page].id);
     this.canvas.addEventListener('pointermove',event=>{const [x,y]=this.at(event);if(this.rubbing){this.rub(this.rubbing,[x-card[0],y-card[1]]);this.rubbing=[x-card[0],y-card[1]];return}if(onCoat(x,y)){this.canvas.style.cursor='crosshair';return}const target=this.targets.find(t=>inside(t.rect,x,y));target?.hover?.();this.canvas.style.cursor=target?'pointer':'default'});
     const stop=()=>{if(this.rubbing)keepCoats();this.rubbing=null};this.canvas.addEventListener('pointerup',stop);this.canvas.addEventListener('pointercancel',stop);
     this.overlay.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();if(this.tour){const [x,y]=this.at(event),target=this.targets.find(t=>(t.by||t.keep)&&inside(t.rect,x,y));if(target?.keep)target.act();else if(!this.flip)this.onward(target?.by??1);return}const [x,y]=this.at(event);if(onCoat(x,y)){this.canvas.setPointerCapture(event.pointerId);this.rubbing=[x-card[0],y-card[1]];this.rub(this.rubbing,this.rubbing);return}const target=this.targets.find(t=>inside(t.rect,x,y));if(target)target.act();else if(!inside([8,6,464,288],x,y)||this.mode==='close')this.back()});
-    loadShelf().then(photos=>{const page=this.pages[this.page],focus=this.pages[this.focus];this.photos=photos;this.pages=shown(photos);this.page=Math.max(0,this.pages.indexOf(page));this.focus=Math.max(0,this.pages.indexOf(focus));this.shelved=true});this.frame=requestAnimationFrame(this.tick);
+    loadShelf().then(photos=>{const page=this.pages[this.page],focus=this.pages[this.focus];this.photos=photos;this.pages=ordered(shown(photos));this.page=Math.max(0,this.pages.indexOf(page));this.focus=Math.max(0,this.pages.indexOf(focus));this.shelved=true});this.frame=requestAnimationFrame(this.tick);
   }
   /** The canvas at the screen's own pixels, `k` of them a book pixel. */
   private fit(){fitPicture(this.canvas,this.overlay,W,H);this.k=parseFloat(this.canvas.style.width)*(devicePixelRatio||1)/W;this.canvas.width=Math.round(W*this.k);this.canvas.height=Math.round(H*this.k);sharp=Math.max(2,Math.min(8,Math.ceil(this.k)));this.flip=null}
   /** Scratches along a stroke, a point a pixel. */
   private rub([ax,ay]:[number,number],[bx,by]:[number,number]){const id=this.pages[this.page].id,n=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)));for(let i=0;i<=n;i++)scratch(id,ax+(bx-ax)*i/n,ay+(by-ay)*i/n)}
   /** X: the coin goes over the whole card by itself, row after row. */
-  private scratchAll(){if(this.mode==='page'&&coatOf(this.pages[this.page].id)&&this.auto<0)this.auto=0}
+  /** X on the contents, or its button: the other order, on the same spread, the choice where it was. */
+  private reorder(){if(this.mode!=='contents'||this.tour)return;order=order==='trip'?'places':'trip';try{localStorage.setItem(orderKey,order)}catch{}this.pages=ordered(this.shelved?shown(this.photos):allPages);this.page=this.focus}
+  private scratchAll(){if(this.mode==='page'&&this.coat(this.pages[this.page].id)&&this.auto<0)this.auto=0}
   private autoAt(s:number):[number,number]{const w=card[2],row=Math.floor(s/w),x=s%w;return [row%2?w-1-x:x,3+row*6]}
   private at(event:PointerEvent):[number,number]{const r=this.canvas.getBoundingClientRect();return [(event.clientX-r.left)/r.width*W,(event.clientY-r.top)/r.height*H]}
-  private open=(i:number)=>this.found.has(this.pages[i].id)||this.pages[i]===roadPage;
-  private list=()=>{if(!this.open(this.page))return [];const id=this.pages[this.page].id,all=this.photos[id]??[];return cities.includes(id)&&!this.tour?all.slice(0,readSnaps()[id]??0):all};
+  /** The album mode's album (`whole`, title.ts): every page open, every photo of the cities, no scratch coats. */
+  private coat=(id:string)=>this.whole?undefined:coatOf(id);
+  private open=(i:number)=>this.whole||this.found.has(this.pages[i].id)||this.pages[i]===roadPage;
+  private list=()=>{if(!this.open(this.page))return [];const id=this.pages[this.page].id,all=this.photos[id]??[];return cities.includes(id)&&!this.tour&&!this.whole?all.slice(0,readSnaps()[id]??0):all};
 
   // Moving about: every change of spread turns a page (`turn`), the close-up does not.
   private turn(by:1|-1,change:()=>void){if(this.flip)return;const {width,height}=this.canvas,from=document.createElement('canvas');from.width=width;from.height=height;from.getContext('2d')!.drawImage(this.canvas,0,0);change();const to=document.createElement('canvas');to.width=width;to.height=height;this.flip={from,to,start:performance.now(),by}}
@@ -198,7 +208,7 @@ export class PhotoBook{
     if(['Minus','NumpadSubtract','Equal','NumpadAdd'].includes(event.code)){this.loud(event.code==='Minus'||event.code==='NumpadSubtract'?-1:1);return}
     if(this.tour){const fn:Record<string,()=>void>={Enter:()=>this.onward(1),Space:()=>this.onward(1),KeyE:()=>this.onward(1),ArrowRight:()=>this.onward(1),KeyD:()=>this.onward(1),ArrowLeft:()=>this.onward(-1),KeyA:()=>this.onward(-1),Escape:()=>{this.destroy();this.close()},Backspace:()=>{this.destroy();this.close()}};if(!event.repeat)fn[event.code]?.();return}const vertical=this.mode==='contents'?columns:this.mode==='page'?columns:1;
     const keys:Record<string,()=>void>={ArrowLeft:()=>this.move(-1),ArrowRight:()=>this.move(1),ArrowUp:()=>this.move(-vertical),ArrowDown:()=>this.move(vertical),KeyA:()=>this.move(-1),KeyD:()=>this.move(1),KeyW:()=>this.move(-vertical),KeyS:()=>this.move(vertical),
-      PageUp:()=>this.next(-1),PageDown:()=>this.next(1),KeyQ:()=>this.next(-1),KeyE:()=>this.next(1),Enter:()=>this.choose(),Space:()=>this.choose(),KeyX:()=>this.scratchAll(),Escape:()=>this.back(),Backspace:()=>this.back()};
+      PageUp:()=>this.next(-1),PageDown:()=>this.next(1),KeyQ:()=>this.next(-1),KeyE:()=>this.next(1),Enter:()=>this.choose(),Space:()=>this.choose(),KeyX:()=>this.mode==='contents'?this.reorder():this.scratchAll(),Escape:()=>this.back(),Backspace:()=>this.back()};
     const fn=keys[event.code];if(fn&&(!event.repeat||event.code.startsWith('Arrow')))fn();
   };
   /** The pad, as keys: a press at a time, the D-pad or stick held repeating; LB / RB the previous or next place, Y closes as it opened. */
@@ -207,10 +217,10 @@ export class PhotoBook{
     const [x=0,y=0]=p.axes,dir=pressed[14]||x<-.5?'ArrowLeft':pressed[15]||x>.5?'ArrowRight':pressed[12]||y<-.5?'ArrowUp':pressed[13]||y>.5?'ArrowDown':'';
     if(this.tour){if(edge(0)||edge(15)||edge(5))this.onward(1);else if(edge(14)||edge(4))this.onward(-1);else if(edge(1)){this.destroy();this.close()}return}
     if(dir&&(dir!==this.lastDir||now>this.repeatAt)){this.repeatAt=now+(dir!==this.lastDir?380:160);const v=this.mode==='close'?1:columns;this.move({ArrowLeft:-1,ArrowRight:1,ArrowUp:-v,ArrowDown:v}[dir]!)}this.lastDir=dir;
-    if(edge(0))this.choose();else if(edge(1))this.back();else if(edge(3)){this.destroy();this.close()}else if(edge(4))this.next(-1);else if(edge(5))this.next(1);else if(edge(2))this.scratchAll();
+    if(edge(0))this.choose();else if(edge(1))this.back();else if(edge(3)){this.destroy();this.close()}else if(edge(4))this.next(-1);else if(edge(5))this.next(1);else if(edge(2)){if(this.mode==='contents')this.reorder();else this.scratchAll()}
     // The right stick sweeps the coin over the card, its tilt the coin's place on it.
     const [,, sx=0,sy=0]=p.axes,id=this.mode==='page'?this.pages[this.page].id:'';
-    if(Math.hypot(sx,sy)>.3&&id&&coatOf(id)){const at:[number,number]=[Math.max(0,Math.min(1,(sx+1)/2))*(card[2]-1),Math.max(0,Math.min(1,(sy+1)/2))*(card[3]-1)];this.rub(this.sweep??at,at);this.sweep=at}else{if(this.sweep)keepCoats();this.sweep=null}
+    if(Math.hypot(sx,sy)>.3&&id&&this.coat(id)){const at:[number,number]=[Math.max(0,Math.min(1,(sx+1)/2))*(card[2]-1),Math.max(0,Math.min(1,(sy+1)/2))*(card[3]-1)];this.rub(this.sweep??at,at);this.sweep=at}else{if(this.sweep)keepCoats();this.sweep=null}
   }
 
   private tick=()=>{
@@ -223,7 +233,7 @@ export class PhotoBook{
       else if(this.step>=0&&isVideo(path)){const video=this.clip?.path===path?this.clip.video:null,over=!!video&&(video.ended||!!video.error),stuck=!video||!video.currentTime&&video.paused;if(now-this.shown>this.spell()&&(over||stuck&&now-this.shown>20000))this.onward(1)}
       else if(now-this.shown>this.spell())this.onward(1)}
     if(!this.overlay.isConnected)return;
-    if(this.auto>=0){const id=this.pages[this.page]?.id,end=card[2]*10;if(this.mode!=='page'||!coatOf(id)||this.auto>=end){this.auto=-1;keepCoats()}else{const from=this.autoAt(this.auto);this.auto+=12;this.rub(from,this.autoAt(Math.min(this.auto,end-1)))}}
+    if(this.auto>=0){const id=this.pages[this.page]?.id,end=card[2]*10;if(this.mode!=='page'||!this.coat(id)||this.auto>=end){this.auto=-1;keepCoats()}else{const from=this.autoAt(this.auto);this.auto+=12;this.rub(from,this.autoAt(Math.min(this.auto,end-1)))}}
     if(this.flip){
       const {from,to,start,by}=this.flip,t=Math.min(1,(performance.now()-start)/320),k=this.k;this.paint(to.getContext('2d')!);g.setTransform(1,0,0,1,0,0);g.imageSmoothingEnabled=true;
       // Both spreads at the screen's pixels, placed in book pixels.
@@ -244,7 +254,7 @@ export class PhotoBook{
     if(!this.filming)this.dropClip();
     const words=this.tour&&this.words();
     if(words){const lines=wrap(g,words,W-72).slice(0,8),h=lines.length*12+10,y=H-6-h;box(g,24,y,W-48,h,'#1c110be8','#5a3f2c');lines.forEach((line,i)=>write(g,line,W/2,y+5+i*12,'#f8ead0','center'));return}
-    const hint=this.tour?this.auto_?'Enter or A next · Esc or B on to the next place':'Enter or A next · ← back · Esc or B on to the next place':this.mode==='contents'?'Arrows choose · Enter or A open · Esc or B close':this.mode==='page'?'Scratch the card · ←→ photos · Enter/A up close · LB RB places · Esc/B back':'←→ photos · Esc or B back';
+    const hint=this.tour?this.auto_?'Enter or A next · Esc or B on to the next place':'Enter or A next · ← back · Esc or B on to the next place':this.mode==='contents'?'Arrows choose · Enter or A open · X order · Esc or B close':this.mode==='page'?(this.coat(this.pages[this.page].id)?'Scratch the card · ':'')+'←→ photos · Enter/A up close · LB RB places · Esc/B back':'←→ photos · Esc or B back';
     g.font='10px "Yorimichi Bitmap"';const hw=Math.ceil(g.measureText(hint).width)+20;box(g,(W-hw)/2,H-19,hw,15,'#1c110bd8','#5a3f2c');write(g,hint,W/2,H-16,'#f0d0a8','center');
   }
 
@@ -266,7 +276,9 @@ export class PhotoBook{
   private contents(g:CanvasRenderingContext2D){
     const spread=Math.floor(this.focus/perSpread),[lx,,lw]=left,cx=lx+lw/2,memories=this.pages.filter((page,i)=>page!==roadPage&&this.open(i)).length,chosen=this.pages[this.focus],seen=this.open(this.focus);
     g.font='20px "Yorimichi Bitmap"';crispText(g,'旅の日記',Math.round(cx-g.measureText('旅の日記').width/2),24,ink);
-    write(g,'TRAVEL JOURNAL',cx,48,faint,'center');write(g,`${memories} / ${this.pages.filter(page=>page!==roadPage).length} memories`,cx,61,red,'center');this.dashes(g,lx+12,78,lw-24);
+    write(g,'TRAVEL JOURNAL',cx,48,faint,'center');
+    // The order's button, top right of the page: what it is now, a click (or X) for the other.
+    {const label=order==='trip'?'By trip':'By place',rect:Rect=[lx+lw-58,left[1]+8,50,14];box(g,rect[0],rect[1]+1,rect[2],rect[3],'#c8b48a');box(g,rect[0],rect[1],rect[2],rect[3],mount,edge);write(g,label,rect[0]+rect[2]/2,rect[1]+2,red,'center');this.targets.push({rect,act:()=>this.reorder()})}write(g,`${memories} / ${this.pages.filter(page=>page!==roadPage).length} memories`,cx,61,red,'center');this.dashes(g,lx+12,78,lw-24);
     write(g,seen?chosen.ja:'？',cx,86,ink,'center');write(g,seen?wrap(g,chosen.en,lw-24)[0]??'':'Not yet found',cx,99,faint,'center');
     for(let i=spread*perSpread;i<Math.min(this.pages.length,(spread+1)*perSpread);i++){
       const [x,y,w,h]=slot(i),page=this.pages[i],open=this.open(i),cover=this.photos[page.id]?.[0],select=()=>{this.focus=i},on=i===this.focus;
@@ -314,7 +326,7 @@ export class PhotoBook{
   private scratchCard(g:CanvasRenderingContext2D,page:Page){
     const [x,y,w,h]=card;box(g,x+2,y+2,w,h,'#c8b48a');box(g,x,y,w,h,mount,'#d6c49a');
     write(g,'WHERE',x+6,y+5,red);let line=y+18;for(const text of whereabouts(page))for(const part of wrap(g,text,w-12)){if(line<=y+h-12)write(g,part,x+6,line,line===y+18?ink:faint);line+=12}
-    const coat=coatOf(page.id);if(coat)g.drawImage(coat.canvas,x,y);
+    const coat=this.coat(page.id);if(coat)g.drawImage(coat.canvas,x,y);
     const coin=this.auto>=0?this.autoAt(this.auto):this.sweep;if(coat&&coin){const [cx,cy]=[x+Math.round(coin[0]),y+Math.round(coin[1])];for(let k=-4;k<=4;k++){const r=Math.round(Math.sqrt(20-k*k));box(g,cx-r,cy+k,r*2,1,k<0?'#f0c850':'#c99a30')}box(g,cx-2,cy-3,3,2,'#fff0a8')}
   }
   private closeUp(g:CanvasRenderingContext2D){

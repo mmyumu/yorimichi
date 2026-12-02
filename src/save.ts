@@ -27,8 +27,8 @@ const readers:(()=>void)[]=[];
 /** What a module read from `localStorage` once at load and keeps in memory, read again (`reread`) whenever the journey under it changes: `eraseSlot` and `useSlot` run after every module has loaded, without a reload. */
 export const onErase=(reread:()=>void)=>{readers.push(reread)};
 /** The journeys kept side by side, one for each way to play (story.ts `Mode`): the one in play lives under the game's own keys, the other packed under `yorimichi-slot-<mode>`.
- * `yorimichi-mode` names the one in play; it, `yorimichi-story-pace` and `yorimichi-video-sound` are the browser's, not a journey's. Every other `yorimichi-` key belongs to the journey. */
-const shared=(name:string)=>name==='yorimichi-mode'||name==='yorimichi-story-pace'||name==='yorimichi-video-sound'||name.startsWith('yorimichi-slot-');
+ * `yorimichi-mode` names the one in play; it, `yorimichi-story-pace`, `yorimichi-video-sound` and `yorimichi-album-order` are the browser's, not a journey's. Every other `yorimichi-` key belongs to the journey. */
+const shared=(name:string)=>name==='yorimichi-mode'||name==='yorimichi-story-pace'||name==='yorimichi-video-sound'||name==='yorimichi-album-order'||name.startsWith('yorimichi-slot-');
 const own=()=>Object.keys(localStorage).filter(name=>name.startsWith('yorimichi-')&&!shared(name));
 const live=():Mode=>{try{return localStorage.getItem('yorimichi-mode')==='story'?'story':'explore'}catch{return 'explore'}};
 const packed=(mode:Mode):Record<string,string>=>{try{return JSON.parse(localStorage.getItem('yorimichi-slot-'+mode)||'{}')??{}}catch{return {}}};
