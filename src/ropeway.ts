@@ -89,12 +89,13 @@ function wisp(seed:number,night:boolean){
 const cache=new Map<boolean,{sky:HTMLCanvasElement;land:HTMLCanvasElement;hill:HTMLCanvasElement;car:HTMLCanvasElement}>();
 const layers=(night:boolean)=>{let set=cache.get(night);if(!set){set={sky:backdrop(night),land:plain(night),hill:mountain(night),car:cabin(night)};cache.set(night,set)}return set};
 /** The ride up (or down), `done` once it is over or skipped. */
-export function playRopeway(up:boolean,done:()=>void){
+/** `wet`: the shower over the scene as it sets off (weather.ts `rain`, 0 to 1), and whether it falls as snow: the sky greyed, the drops or the flakes going by. */
+export function playRopeway(up:boolean,done:()=>void,wet=0,snow=false){
   const night=darkness()>.5,overlay=document.createElement('div');overlay.className='flight-overlay';overlay.tabIndex=-1;overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label',`The ropeway ${up?'up':'down'}`);
   const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;overlay.append(canvas);document.body.append(overlay);overlay.focus();
   const g=canvas.getContext('2d')!;g.imageSmoothingEnabled=false;g.font='10px "Yorimichi Bitmap"';const fit=()=>fitPicture(canvas,overlay,W,H);fit();const watcher=new ResizeObserver(fit);watcher.observe(overlay);
   const {sky,land,hill,car}=layers(night),clouds=[[wisp(5,night),520,120],[wisp(13,night),250,250]] as const,start=performance.now(),rand=random(23);
-  const sparkles=Array.from({length:50},()=>[rand()*W,horizon+6+rand()*(H-horizon-8),rand()*6.3] as const);
+  const sparkles=Array.from({length:50},()=>[rand()*W,horizon+6+rand()*(H-horizon-8),rand()*6.3] as const),drops=Array.from({length:Math.round((snow?90:160)*wet)},()=>[rand()*W,rand()*H,.8+rand()*.4,rand()*6.3] as const);
   let frame=0,over=false;
   const plate=(text:string,right:boolean)=>{const w=Math.ceil(g.measureText(text).width),x=right?W-w-13:5;box(g,x,5,w+8,13,'#0b1614c8');crispText(g,text,x+4,6,'#fffef2')};
   const draw=()=>{
@@ -102,11 +103,15 @@ export function playRopeway(up:boolean,done:()=>void){
     const q=t/length,e=q<.14?q*q/(.14*2*.86):q>.86?1-(1-q)**2/(.14*2*.86):(q-.07)/.86,p=up?e:1-e,x=from[0]+(to[0]-from[0])*p,y=cable(x);
     const cx=Math.round(x-hold[0]),cy=Math.round(y-hold[1]),near=Math.min(...towers.map(tx=>Math.abs(tx-x))),sway=Math.sin(t/620)*.6+(near<40?Math.sin(t/110)*(1-near/40)*1.4:0);
     g.drawImage(sky,0,0);
-    if(!night){g.fillStyle='#fffef2';for(const [sx,sy,phase] of sparkles)if(Math.sin(t/300+phase)>.86)g.fillRect(Math.round(sx),Math.round(sy),2,1)}
+    if(!night&&!wet){g.fillStyle='#fffef2';for(const [sx,sy,phase] of sparkles)if(Math.sin(t/300+phase)>.86)g.fillRect(Math.round(sx),Math.round(sy),2,1)}
     g.drawImage(land,Math.round(-p*70),Math.round(118+p*p*130));
     g.drawImage(hill,-cx,-cy);
     g.drawImage(car,Math.round(hold[0]-28+sway),hold[1]-1);
     for(const [image,wx,wy] of clouds)g.drawImage(image,Math.round((wx-cx)*1.3-40+t/120),Math.round((wy-cy)*1.3-60));
+    // The shower: an overcast grey over everything, then the rain slanting past (or the snow drifting down), nearer than the cabin.
+    if(wet){g.fillStyle=night?`rgba(20,26,40,${.3*wet})`:`rgba(96,106,120,${.42*wet})`;g.fillRect(0,0,W,H);
+      for(const [dx,dy,v,phase] of drops){if(snow){const fx=((dx-t*.012*v+Math.sin(t/700+phase)*4)%W+W)%W,fy=(dy+t*.03*v)%H;g.fillStyle=night?'#c8d0dc':'#ffffff';g.fillRect(Math.round(fx),Math.round(fy),2,2)}
+        else{const fx=((dx-t*.09*v)%W+W)%W,fy=(dy+t*.42*v)%H;g.fillStyle=night?'#8a98b0a0':'#dce6f0b0';g.fillRect(Math.round(fx),Math.round(fy),1,3);g.fillRect(Math.round(fx)-1,Math.round(fy)+3,1,2)}}}
     plate('Biwako Valley Ropeway',false);plate(`${(Math.round((300+800*p)/10)*10).toLocaleString('en')} m`,true);
     fade(g,Math.round((1-Math.min(1,Math.min(t,length-t)/fadeLength))*16));
     if(t<2600){const hint='Click, Space or A to skip',s=Math.ceil(g.measureText(hint).width);box(g,W-s-12,H-16,s+8,12,'#0b1614a0');crispText(g,hint,W-s-8,H-16,'#d8e0dc')}

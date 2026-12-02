@@ -56,7 +56,7 @@ import { makeMonsieurSprites, monsieurHeight } from './rakusai-art';
 import { monsieurLines } from './rakusai-lines';
 import { playSunset } from './sunset';
 import { tossCoins } from './coin-toss';
-import { chapters, loadMode, loadPace, savePace, speeds, storyEnd, storyIntro, type Pace } from './story';
+import { chapters, holds, loadMode, loadPace, savePace, speeds, storyEnd, storyIntro, type Pace } from './story';
 import { cities, memoryPages, moments, roadTo, scenic, sightOf, sightOfRoad, sights, walkFrom, type Sight } from './sights';
 import { routes, exitName, inKyoto, home, kyotoHome, places, konbiniFor, isHub, hasShinkansen, platformsAt, stationAt, stationOf, stations, trackOf, tracksFor, type Hub, type Place, type Service, type Side } from './network';
 import { busFare, busLines, connectionsAt, firstLegs, linesAt, railLine, stopNames, type Connection, type RailLine } from './rail';
@@ -290,6 +290,8 @@ class Journey extends Phaser.Scene {
   private chapter=loadSave().story??0;
   /** A ticket bought for the ride ahead; whether the chapter has just begun (its time of day still to set); when the director looks again; the last thing it walked to and how often, to cut short a walk that never gets there. */
   private storyTicket=false;private storyFresh=true;private storyIdle=0;private pace=loadPace();private storyHeld=true;private storyTry:[string,number]=['',0];private storyStuck=0;
+  /** While the story is held: a word under the band that it waits for PLAY (it starts held each session, after a reload too). */
+  private heldNote:Phaser.GameObjects.Text|null=null;
   constructor(){super('Journey')}
   create(){
     makeArt(this);vivid(this);startClock(loadSave().clock);this.fedAt=minutes();
@@ -312,7 +314,7 @@ class Journey extends Phaser.Scene {
     const paid=at?.place==='corridor',inside=paid&&this.tickets.some(ticket=>ticket.punched||ticket.kind==='adjust');if(!paid)for(const ticket of this.tickets)delete ticket.punched;
     if(at?.place==='corridor'&&!inside)this.loadPlace(this.gateway!.hub);else this.loadPlace(at?.place??stationAt('東京')!,at);
     // A new journey: just off the train from the airport.
-    this.storySpeed();if(!at&&this.story){this.dialog(storyIntro.title,storyIntro.text);const c=this.modal;this.time.delayedCall(12000*this.time.timeScale,()=>{if(this.modal===c){c?.destroy(true);this.modal=null}})}
+    this.storySpeed();if(!at&&this.story)this.dialog(storyIntro.title,storyIntro.text,[['Set off',()=>{this.modal?.destroy(true);this.modal=null;if(this.storyHeld)this.storyToggle()}]]);
     else if(!at)this.dialog('Welcome to Tokyo','You have just arrived at Tokyo Station from Haneda Airport. Your rental is waiting for you in Higashi-Nakano: it is up to you to find your way there.\n\nYour travel journal is still empty. There are memories to find all over Japan: collect them all to fill it.');
     // Saved on each move (throttled in update) and when the page is hidden or closed.
     document.addEventListener('visibilitychange',()=>this.keep());addEventListener('pagehide',()=>this.keep());
@@ -489,12 +491,13 @@ class Journey extends Phaser.Scene {
       else{this.player.setPosition(deck.track?this.mapWidth-190:190,320);this.facing=deck.track?'left':'right'}
       this.scroll();
     }
-    // The top band, painted as a picture (paintHud): the clock (a click sets the time, debugTime), hunger and thirst, the purse, then Menu, Bag and Journal.
+    // The top band, painted as a picture (paintHud): the clock (a click sets the time, debugTime), hunger and thirst, the purse, then Menu, Bag, Journal and Stamps.
     this.hudHover=-1;this.refreshPurse();this.hud.add(this.add.image(0,0,'hud-band').setOrigin(0));
     const zone=([x,y,w,h]:readonly number[],fn:()=>void,i=-1)=>{const z=this.add.zone(x*2,y*2,w*2,h*2).setOrigin(0).setInteractive({useHandCursor:true}).on('pointerdown',fn);if(i>=0)z.on('pointerover',()=>{this.hudHover=i;this.refreshHud()}).on('pointerout',()=>{if(this.hudHover===i){this.hudHover=-1;this.refreshHud()}});this.hud.add(z)};
-    zone(hudLayout.clock,()=>this.debugTime());[()=>this.menu(),()=>this.inventory(),()=>this.album()].forEach((fn,i)=>zone(hudLayout.buttons[i],fn,i));
+    zone(hudLayout.clock,()=>this.debugTime());[()=>this.menu(),()=>this.inventory(),()=>this.album(),()=>{if(!this.modal)this.stampBook(null)}].forEach((fn,i)=>zone(hudLayout.buttons[i],fn,i<3?i:8));
     // In the story, its controls in place of the needs and purse: play / pause, the speeds, the album's turning.
-    if(this.story){const {play,speeds:at,album}=hudLayout.story;zone(play,()=>this.storyToggle(),3);at.forEach((rect,i)=>zone(rect,()=>this.storyPace({speed:speeds[i]}),4+i));zone(album,()=>this.storyPace({auto:!this.pace.auto}),7)}
+    if(this.story){const {play,speeds:at,album,holds:holdsAt}=hudLayout.story;zone(play,()=>this.storyToggle(),3);at.forEach((rect,i)=>zone(rect,()=>this.storyPace({speed:speeds[i]}),4+i));zone([album[0],album[1],album[2],10],()=>this.storyPace({auto:!this.pace.auto}),7);holdsAt.forEach((rect,i)=>zone(rect,()=>{if(this.pace.auto)this.storyPace({hold:holds[i]})},9+i));
+      if(this.heldNote)this.tweens.killTweensOf(this.heldNote);this.heldNote=this.label(480,612,'Paused · PLAY or Space to go on',16,'#fff0d4',this.hud).setOrigin(.5,1).setPadding(10,5,10,5).setBackgroundColor('#263d39e0').setVisible(false);this.tweens.add({targets:this.heldNote,alpha:.7,duration:900,yoyo:true,repeat:-1})}else{if(this.heldNote)this.tweens.killTweensOf(this.heldNote);this.heldNote=null}
     // Hunger and thirst, each its icon and bar over the band's inset (kept up in update).
     this.needGlows=[];this.needBars=this.story?[]:(['hunger','thirst'] as const).map((need,i)=>{const y=hudLayout.needRows[i]*2,x=hudLayout.needs[0]*2+16;this.needGlows.push(this.add.container(x,y+8,[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]].map(([dx,dy])=>this.add.image(dx*2,dy*2,`need-${need}`).setScale(2).setTintFill(0xff3a24))).setAlpha(0));this.hud.add(this.needGlows[i]);this.hud.add(this.add.image(x,y+8,`need-${need}`).setScale(2));return this.rect(hudLayout.needBar*2,y+4,104,8,0xffffff,this.hud).setOrigin(0)});
     // The phone in the corner, a badge counting what is unread: a click on it (or P, or the pad's RB) takes it out.
@@ -1001,6 +1004,8 @@ class Journey extends Phaser.Scene {
   private debugGo(){
     if(this.modal)return;
     this.stopNavigation();this.direction={x:0,y:0};this.held.clear();this.modal=this.add.container(0,0).setDepth(20);
+    // In the story, its chapters in order instead: picking one starts again from there, as if every one before had been played.
+    if(this.story){openTeleport(chapters.map((chapter,i)=>{const page=chapter.page==='road'?'Souvenirs':memoryPages.find(p=>p.id===chapter.page)!.en;return {label:`${String(i+1).padStart(2,'0')} · ${page}${i===this.chapter?'  (now)':''}`,search:`${i+1} ${page} ${chapter.page}`.toLowerCase(),go:()=>this.storyJump(i)}}),()=>{this.modal?.destroy(true);this.modal=null;this.held.clear();this.input.keyboard?.resetKeys()});return}
     const to=(label:string,search:string,go:()=>void):Destination=>({label,search:(label+' '+search).toLowerCase(),go}),out=(from:Hub,side:Side)=>()=>{this.outside={from,side}};
     const stationOfSight=(sight:Sight):Hub=>sight.via?stationOfSight(sights.find(other=>other.id===sight.via)!):stationAt(sight.walk?.[0]??Object.keys(sight.foot??{})[0]??'')??stationOf(sight.id);
     const homes=[[home,'home-street'],[home,'apartment'],[kyotoHome,'kyoto-lane'],[kyotoHome,'kyoto-house'],[kyotoHome,'kyoto-upstairs']] as const;
@@ -1274,7 +1279,7 @@ class Journey extends Phaser.Scene {
   private ropeway(up:boolean){
     const sight=sightOf(up?sightOfRoad(this.place)!.id:this.place)!;
     this.stopNavigation();this.direction={x:0,y:0};this.modal?.destroy(true);this.modal=this.add.container(0,0).setDepth(20);
-    this.flight=playRopeway(up,()=>{this.flight=null;this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();addMinutes(5);if(up)this.loadPlace(sight.id);else this.loadPlace(roadTo(sight.id),{x:480,y:296})});
+    this.flight=playRopeway(up,()=>{this.flight=null;this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();addMinutes(5);if(up)this.loadPlace(sight.id);else this.loadPlace(roadTo(sight.id),{x:480,y:296})},rain(),this.snowing());
   }
   /** The menu from the top band (or Esc, or the pad's Start): the pixel-art picture of pause-menu.ts over the paused scene. */
   private menu(){
@@ -1337,7 +1342,7 @@ class Journey extends Phaser.Scene {
       corner:()=>{const r=this.game.canvas.getBoundingClientRect(),k=r.width/960;return {x:r.left+916*k,y:r.top+580*k,k,unread:Object.values(this.phone.unread).reduce((a,b)=>a+b,0)}}});
   }
   private refreshPurse(){this.burden=drainFactor(this.wallet,carried(this.tickets,this.groceries));this.refreshHud()}
-  private refreshHud(){this.hudTime=hhmm(minutes());paintHud(this,{day:dayLabel(),time:this.hudTime,coins:coinCount(this.wallet),yen:walletTotal(this.wallet),heavy:this.burden>1,hover:this.hudHover,story:this.story?{held:this.storyHeld,speed:this.pace.speed,speeds,auto:this.pace.auto}:undefined})}
+  private refreshHud(){this.hudTime=hhmm(minutes());paintHud(this,{day:dayLabel(),time:this.hudTime,coins:coinCount(this.wallet),yen:walletTotal(this.wallet),heavy:this.burden>1,hover:this.hudHover,story:this.story?{held:this.storyHeld,speed:this.pace.speed,speeds,auto:this.pace.auto,hold:this.pace.hold,holds}:undefined})}
   /** The story's controls on the top band: held (as it starts) or under way, its speed, the album turning by itself or by hand; also Space, Enter, E or A for play / pause. */
   private storyToggle(){if(!this.story)return;this.storyHeld=!this.storyHeld;if(!this.storyHeld)this.storyIdle=this.storyAfter(200);this.refreshHud()}
   private storyPace(change:Partial<Pace>){if(!this.story)return;Object.assign(this.pace,change);savePace(this.pace);this.storySpeed();this.refreshHud()}
@@ -1405,7 +1410,7 @@ class Journey extends Phaser.Scene {
     if(page==='daimonji'||page==='daimonji-sunset')return {...this.storyGoal('lanterns'),place:'daimonji' as Place,spot:page==='daimonji'?'photo':'view'};
     // The memories kept by something done: where the story keeps them (none: at once, where the traveller stands).
     if(moments.some(moment=>moment.id===page)){
-      const at:Record<string,[Hub,Place]>={shinkansen:['kyoto','kyoto'],'kyoto-home':[kyotoHome.hub,'kyoto-lane'],'higashi-nakano':[home.hub,'home-street'],'nikko-way':['nikko' as Hub,'nikko' as Place],outing:[meetAt as Hub,'town'],dinner:[dinner.meetAt as Hub,'town']};
+      const at:Record<string,[Hub,Place]>={shinkansen:['kyoto','kyoto'],konbini:[kyotoHome.hub,'kyoto-lane'],'kyoto-home':[kyotoHome.hub,'kyoto-lane'],'higashi-nakano':[home.hub,'home-street'],'nikko-way':['nikko' as Hub,'nikko' as Place],outing:[meetAt as Hub,'town'],dinner:[dinner.meetAt as Hub,'town']};
       const [hub,place]=at[page]??[this.nearestStation(),''];return {place,spot:'',hub,side:'west'};
     }
     // Before the sight itself: its street on arriving, its offering bowl, the village below it.
@@ -1431,7 +1436,7 @@ class Journey extends Phaser.Scene {
     if(spot==='ticket'&&isHub(this.place)){
       // A moment at the machine, then the ticket.
       this.facing='up';this.sprite.setTexture('traveller-up-0');this.storyIdle=this.storyAfter(1400);this.time.delayedCall(900,()=>{machineSound('drop');this.storyTicket=true});
-      const note=this.label(this.player.x,this.player.y-70,`Ticket · ${stations[this.storyGoal(chapter!.page).hub].en}`,14,'#fff0d4').setOrigin(.5).setPadding(6,3,6,3).setBackgroundColor('#263d39e0').setAlpha(0);
+      const leg=this.storyLegs(this.storyGoal(chapter!.page).hub)[0],note=this.label(this.player.x,this.player.y-70,`${leg.service==='shinkansen'?'Shinkansen':'Ticket'} · ${stations[leg.to].en}`,14,'#fff0d4').setOrigin(.5).setPadding(6,3,6,3).setBackgroundColor('#263d39e0').setAlpha(0);
       this.tweens.add({targets:note,alpha:1,y:note.y-24,duration:600,hold:700,yoyo:true,onComplete:()=>note.destroy()});return true;
     }
     if((spot==='local'||spot==='shinkansen')&&chapter&&chapter.page!=='road'){this.storyRide(this.storyGoal(chapter.page).hub);return true}
@@ -1461,9 +1466,10 @@ class Journey extends Phaser.Scene {
       return {...leg,line,minutes:leg.service==='shinkansen'?shinkansenMinutes(line,a,b):localMinutes(a,b,Math.max(1,Math.round((kmBetween(a,b)??3)/2)))};
     });
   }
+  /** One leg at a time, through its own gates (a local line to the Shinkansen's station, then the Shinkansen from its transfer gates, then on), each ticket bought on the way. */
   private storyRide(to:Hub){
-    const legs=this.storyTrip(to),longest=legs.reduce((a,b)=>b.minutes>a.minutes?b:a),last=legs[legs.length-1];
-    this.walking(`${stations[to].en}`,legs.reduce((sum,leg)=>sum+leg.minutes,0),()=>{this.storyTicket=false;this.loadPlace(to,last.service==='local'?{x:202,y:262}:{x:836,y:262})},legs.map(leg=>leg.line.en).join(' · '),{color:longest.line.color,service:longest.line.service});
+    const leg=this.storyTrip(to)[0];
+    this.walking(`${stations[leg.to].en}`,leg.minutes,()=>{this.storyTicket=false;this.loadPlace(leg.to,leg.service==='local'?{x:202,y:262}:{x:836,y:262})},leg.line.en,{color:leg.line.color,service:leg.line.service});
   }
   /** A new chapter's hour: the time it asks for (later that day, or the next), else the next morning when it would start in the evening or at night. True while that card plays. */
   private storyMorning(time?:string){
@@ -1476,7 +1482,14 @@ class Journey extends Phaser.Scene {
     if(page!=='road'){this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]))}
     if(cities.includes(page))keepSnaps({...readSnaps(),[page]:999});
     const chapter=chapters[this.chapter];this.stopNavigation();this.direction={x:0,y:0};this.facing='up';this.sprite.setTexture('traveller-up-0');this.modal=this.add.container(0,0).setDepth(20);
-    new PhotoBook(this.collected,page,()=>{this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();if(chapter?.page===page){this.chapter++;this.storyFresh=true}this.storyIdle=this.storyAfter(600);this.keep()},chapter?.page===page?chapter:{},this.pace.auto);
+    new PhotoBook(this.collected,page,()=>{this.modal?.destroy(true);this.modal=null;this.input.keyboard?.resetKeys();this.padPrev[0]=true;if(chapter?.page===page){this.chapter++;this.storyFresh=true}this.storyIdle=this.storyAfter(600);this.keep()},chapter?.page===page?chapter:{},this.pace.auto,this.pace.hold);
+  }
+  /** The story from chapter `i` (debug, G): the memories of the chapters before it kept, those after it not, the traveller at the station its memory is reached from. */
+  private storyJump(i:number){
+    const before=new Set(chapters.slice(0,i).map(c=>c.page));this.collected.clear();for(const page of before)if(page!=='road')this.collected.add(page);localStorage.setItem('yorimichi-memories',JSON.stringify([...this.collected]));
+    keepSnaps(Object.fromEntries(cities.filter(page=>before.has(page)).map(page=>[page,999])));
+    this.chapter=i;this.storyFresh=true;this.storyTicket=false;this.storyTry=['',0];this.hike=null;this.outing=null;this.pending='';
+    const page=chapters[i]?.page;this.loadPlace(page&&page!=='road'?this.storyGoal(page).hub:this.nearestStation());this.keep();
   }
   /** The story's speed: Phaser's timers and tweens (the rides' cards, the buses, the steps on and off) run that much faster, the walk in `update` too; the story's own pauses (`storyAfter`) that much shorter. */
   private storySpeed(){const k=this.story?this.pace.speed:1;this.time.timeScale=k;this.tweens.timeScale=k}
@@ -2563,7 +2576,7 @@ class Journey extends Phaser.Scene {
     // The traveller passes behind Lorenzo's Uber from the pavement, in front of it from across the road.
     if(this.laneSign)this.player.y<this.laneSign.y?this.world.moveAbove<Phaser.GameObjects.GameObject>(this.laneSign,this.player):this.world.moveBelow<Phaser.GameObjects.GameObject>(this.laneSign,this.player);
     if(this.car)this.player.y<this.car.y+26?this.world.moveAbove<Phaser.GameObjects.GameObject>(this.car,this.player):this.world.moveBelow<Phaser.GameObjects.GameObject>(this.car,this.player);
-    const pad=this.gamepad();this.lorenzo();this.invites();
+    const pad=this.gamepad();this.lorenzo();this.invites();this.heldNote?.setVisible(this.story&&this.storyHeld&&!this.modal);
     this.wheel?.turn((this.keys.right.isDown?1:0)-(this.keys.left.isDown?1:0)||Math.sign(pad.x));
     if(this.place==='corridor'||this.place==='platform'||this.place==='home-street'||this.place==='apartment'||this.kyotoHouse(this.place)||this.mapWidth>960||this.mapHeight>640)this.scroll(Math.min(1,delta/150));
     if(this.modal){this.glow.clear();this.prompt.setVisible(false);this.held.clear();this.pending='';return;}
@@ -2586,19 +2599,23 @@ class Journey extends Phaser.Scene {
       const push=(18-d)*.25/(d||1),nx=this.player.x+dx*push,ny=this.player.y+dy/1.6*push;if((x||y||this.path.length)&&d&&this.canWalk(nx,ny))this.player.setPosition(nx,ny);
     }
     const speed=(this.story?380*this.pace.speed:380*needFactor(this.needs))*this.bump*Math.min(delta,40)/1000;
-    if(this.path.length&&!(this.story&&this.storyHeld)){
-      let target=this.path[0];
-      while(target&&Phaser.Math.Distance.Between(this.player.x,this.player.y,target.x,target.y)<=speed){
-        this.player.setPosition(target.x,target.y);this.path.shift();target=this.path[0];
+    // In steps of a few pixels at most: a fast walk (the story's ×5) would otherwise stride over a path's bend into the fence and stand stuck there.
+    const strides=Math.max(1,Math.ceil(speed/6)),stride=speed/strides,ox=this.player.x,oy=this.player.y;
+    for(let i=0;i<strides;i++){
+      if(this.path.length&&!(this.story&&this.storyHeld)){
+        let target=this.path[0];
+        while(target&&Phaser.Math.Distance.Between(this.player.x,this.player.y,target.x,target.y)<=stride){
+          this.player.setPosition(target.x,target.y);this.path.shift();target=this.path[0];
+        }
+        if(target){x=target.x-this.player.x;y=target.y-this.player.y;}else{this.stopNavigation();if(!this.direction.x&&!this.direction.y){x=0;y=0}}
       }
-      if(target){x=target.x-this.player.x;y=target.y-this.player.y;}else this.stopNavigation();
+      if(!x&&!y)break;
+      const length=Math.hypot(x,y)||1;
+      // On the mountain's paths the walk slows: climbing (up the screen on the path, anywhere on the ridge) far more than coming down.
+      const slope=this.place==='daimonji-trail'?y<0?.5:.8:this.place==='daimonji-ridge'?x>0?.7:.85:this.place==='nakao'||this.place==='daimonji'?.85:1;
+      const nx=this.player.x+x/length*stride*slope,ny=this.player.y+y/length*stride*slope;
+      if(this.canWalk(nx,this.player.y))this.player.x=nx;if(this.canWalk(this.player.x,ny))this.player.y=ny;
     }
-    const length=Math.hypot(x,y)||1;
-
-    // On the mountain's paths the walk slows: climbing (up the screen on the path, anywhere on the ridge) far more than coming down.
-    const slope=this.place==='daimonji-trail'?y<0?.5:.8:this.place==='daimonji-ridge'?x>0?.7:.85:this.place==='nakao'||this.place==='daimonji'?.85:1;
-    const nx=this.player.x+x/length*speed*slope,ny=this.player.y+y/length*speed*slope,ox=this.player.x,oy=this.player.y;
-    if(this.canWalk(nx,this.player.y))this.player.x=nx;if(this.canWalk(this.player.x,ny))this.player.y=ny;
     // The story's walk stuck against something: given up, so that the director tries again (and uses the hotspot from there after a few tries).
     if(this.story&&this.path.length&&ox===this.player.x&&oy===this.player.y){this.storyStuck+=delta;if(this.storyStuck>1500){this.storyStuck=0;this.stopNavigation()}}else this.storyStuck=0;
     const was=this.moving;this.moving=!!(x||y);if(this.moving)this.stayed=-1;this.walk+=delta;if(this.moving?this.time.now-this.kept>1000:was)this.keep();

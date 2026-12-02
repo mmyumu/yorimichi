@@ -1305,9 +1305,9 @@ function makeBins(scene:Phaser.Scene){
 }
 /** The top band's layout in art px (the band is 480 × 35, shown at 2×): the clock's card, the needs' inset (icon rows at `needRows`, bars from `needBar`), the purse's card and the three paper buttons.
  * In the story mode the needs and purse give way to the story's controls (`story`): play / pause, the three speeds and the album's turning (hover indices 3, 4–6, 7). */
-export const hudLayout={clock:[4,2,62,27],needs:[70,2,72,27],needRows:[6,17],needBar:86,purse:[146,2,82,27],buttons:[[252,3,70,25],[328,3,70,25],[404,3,70,25]],
-  story:{play:[70,3,48,25],speed:[122,3,62,25],speeds:[[124,13,18,11],[144,13,18,11],[164,13,18,11]],album:[188,3,40,25]}} as const;
-export interface HudFacts {day:string;time:string;coins:number;yen:number;heavy:boolean;hover:number;story?:{held:boolean;speed:number;speeds:number[];auto:boolean}}
+export const hudLayout={clock:[4,2,62,27],needs:[70,2,72,27],needRows:[6,17],needBar:86,purse:[146,2,82,27],buttons:[[234,3,57,25],[295,3,57,25],[356,3,57,25],[417,3,57,25]],
+  story:{play:[70,3,40,25],speed:[114,3,56,25],speeds:[[116,13,16,11],[134,13,16,11],[152,13,16,11]],album:[174,3,56,25],holds:[[176,13,16,11],[194,13,16,11],[212,13,16,11]]}} as const;
+export interface HudFacts {day:string;time:string;coins:number;yen:number;heavy:boolean;hover:number;story?:{held:boolean;speed:number;speeds:number[];auto:boolean;hold:number;holds:number[]}}
 /** Paints the top band, in the pause menu's journal look: a dusk-blue strip with a gold rule, paper cards for the clock and purse, a dark inset for the needs' bars (drawn over it by main.ts), and paper buttons (the hovered one red). */
 let cloth:HTMLCanvasElement|null=null;
 /** The band's cloth, painted once: indigo with seigaiha waves woven in a shade lighter, deepening towards the foot, a paler selvedge along the top,
@@ -1340,11 +1340,13 @@ export function paintHud(scene:Phaser.Scene,facts:HudFacts){
   const button=([x,y,w,h]:readonly number[],on:boolean)=>{r(x,y+2,w,h,'#0b0a16');r(x,y+1,w,h,'#7a5a40');r(x,y,w,h,on?'#7a2a22':edge);r(x+1,y+1,w-2,h-2,on?red:'#f8f0da');if(!on)r(x+1,y+h-3,w-2,2,'#e6d4a6')};
   if(facts.story){
     // The story's controls: play / pause (red while held, to be found), the speeds (the one on in red), the album turning by itself or by hand.
-    const s=facts.story,{play,speed,speeds,album}=hudLayout.story;g.textAlign='center';
+    const s=facts.story,{play,speed,speeds,album,holds}=hudLayout.story;g.textAlign='center';
     {const [x,y,w]=play,on=s.held||facts.hover===3,ink2=on?'#fff6e0':ink,label=s.held?'PLAY':'PAUSE',x0=Math.round(x+(w-(label.length*5+7))/2);button(play,on);letter(g,x+w/2,y+4,'STORY',on?'#f6dfa0':faint);
       if(s.held)for(let i=0;i<4;i++)r(x0+i,y+13+i,1,7-2*i,ink2);else{r(x0,y+13,2,7,ink2);r(x0+3,y+13,2,7,ink2)}g.textAlign='left';letter(g,x0+7,y+11,label,ink2,true);g.textAlign='center'}
     {const [x,y,w]=speed;card(speed);letter(g,x+w/2,y+2,'SPEED',faint);speeds.forEach(([sx,sy,sw,sh],i)=>{const on=s.speeds[i]===s.speed,hover=facts.hover===4+i;r(sx,sy,sw,sh,on?'#7a2a22':hover?red:edge);r(sx+1,sy+1,sw-2,sh-2,on?red:hover?'#e6d4a6':'#f8f0da');letter(g,sx+sw/2,sy,`×${s.speeds[i]}`,on?'#fff6e0':ink,true)})}
-    {const [x,y,w]=album,on=facts.hover===7;button(album,on);letter(g,x+w/2,y+4,'ALBUM',on?'#f6dfa0':faint);letter(g,x+w/2,y+11,s.auto?'AUTO':'HAND',on?'#fff6e0':ink,true)}
+    // The album: AUTO or HAND on its button, and under it how long each photo stays when it turns by itself (greyed by hand).
+    {const [x,y,w]=album,on=facts.hover===7;card(album);letter(g,x+w/2,y+2,`ALBUM · ${s.auto?'AUTO':'HAND'}`,on?red:s.auto?faint:ink);
+      holds.forEach(([hx,hy,hw,hh],i)=>{const sel=s.holds[i]===s.hold,hover=s.auto&&facts.hover===9+i,off=!s.auto;r(hx,hy,hw,hh,off?'#b8a888':sel?'#7a2a22':hover?red:edge);r(hx+1,hy+1,hw-2,hh-2,off?(sel?'#cfc2a4':'#e6dcc4'):sel?red:hover?'#e6d4a6':'#f8f0da');letter(g,hx+hw/2,hy,`${s.holds[i]}s`,off?'#a89878':sel?'#fff6e0':ink,true)})}
     g.textAlign='left';
   }
   else{card(hudLayout.needs,'#14132a','#3a3466');for(const ry of hudLayout.needRows){r(hudLayout.needBar-1,ry+1,54,6,'#3a3466');r(hudLayout.needBar,ry+2,52,4,'#0b0a16')}}
@@ -1352,8 +1354,9 @@ export function paintHud(scene:Phaser.Scene,facts:HudFacts){
     // A ¥100 coin, then their count.
     r(x+5,y+4,5,7,'#a8a8a0');r(x+4,y+5,7,5,'#a8a8a0');r(x+5,y+5,5,5,'#d8d8cc');r(x+6,y+6,2,2,'#f4f4ea');
     letter(g,x+14,y+5,`${facts.coins} coins${facts.heavy?' · heavy':''}`,facts.heavy?red:faint);letter(g,x+5,y+14,`¥${facts.yen.toLocaleString('en-US')}`,ink,true)}
-  const labels=[['メニュー','MENU'],['かばん','BAG'],['旅の日記','JOURNAL']];
-  hudLayout.buttons.forEach((rect,i)=>{const [x,y,w]=rect,on=facts.hover===i;button(rect,on);
+  // Each with its hover id: the story's controls take 3 to 7, so the stamp book is 8.
+  const labels=[['メニュー','MENU',0],['かばん','BAG',1],['旅の日記','JOURNAL',2],['スタンプ帳','STAMPS',8]] as const;
+  hudLayout.buttons.forEach((rect,i)=>{const [x,y,w]=rect,on=facts.hover===labels[i][2];button(rect,on);
     g.textAlign='center';letter(g,x+w/2,y+4,labels[i][0],on?'#f6dfa0':faint);letter(g,x+w/2,y+11,labels[i][1],on?'#fff6e0':ink,true);g.textAlign='left'});
   t.refresh();
 }
